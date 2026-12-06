@@ -26,3 +26,4 @@ Thumbs.db
 datasets/
 *.zip
 backend/guardian.db
+backend/guardian.db-*

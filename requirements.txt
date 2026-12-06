@@ -1,3 +1,4 @@
+# Machine Learning & Signal Processing
 numpy
 pandas
 scipy
@@ -6,9 +7,13 @@ xgboost
 joblib
 matplotlib
 seaborn
+
+# Backend & Hardware
 fastapi
 uvicorn[standard]
 pyserial
 pydantic
+
+# Testing
 pytest
 httpx

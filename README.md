@@ -168,7 +168,7 @@ dsp watch/
 ├── hardware/                # esp32_sensor.ino (50 Hz I2C MPU6050 firmware)
 ├── backend/                 # 5 clean files: preprocessing, database, sensor, prediction, main
 ├── frontend/                # 3 clean files: index.html, style.css, script.js
-├── docs/                    # Arabic presentation & code walkthrough guides + plans
+├── docs/                    # Arabic presentation & code walkthrough guides
 └── tests/                   # Pytest unit & integration suite
 ```
 
