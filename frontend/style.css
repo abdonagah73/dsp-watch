@@ -32,6 +32,46 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+.header-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-link {
+  color: var(--text-muted-aa);
+  text-decoration: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 6px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.nav-link:hover,
+.nav-link:focus-visible {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
 .app-shell {
   max-width: 1280px;
   margin: 0 auto;
@@ -509,6 +549,7 @@ body {
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 8px 14px;
+  min-height: 38px;
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
