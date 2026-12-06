@@ -1,4 +1,4 @@
-"""Unit and integration tests for Guardian Fall Detection & HAR pipeline."""
+"""Unit and integration tests for Guardian Fall Detection & HAR (LIVE ESP32 pipeline)."""
 
 from __future__ import annotations
 
@@ -41,6 +41,20 @@ def _make_synthetic_fall_window() -> np.ndarray:
     return win
 
 
+class _FakeSerialPort:
+    """In-memory fake Serial object for testing SensorManager LIVE CSV ingestion."""
+
+    def __init__(self, lines: list[bytes]) -> None:
+        self._lines = list(lines)
+        self.is_open = True
+
+    def readline(self) -> bytes:
+        return self._lines.pop(0) if self._lines else b""
+
+    def close(self) -> None:
+        self.is_open = False
+
+
 def test_extract_features_shape_and_finiteness() -> None:
     """extract_features returns a 105-element finite float64 vector."""
     assert len(FEATURE_NAMES) == 105
@@ -48,7 +62,7 @@ def test_extract_features_shape_and_finiteness() -> None:
     assert len(ACTIVITY_LABELS) == 6
 
     t = np.linspace(0, WINDOW_SIZE / SAMPLING_RATE, WINDOW_SIZE, endpoint=False)
-    sinusoid = np.column_stack([
+    sample = np.column_stack([
         0.1 * np.sin(2 * np.pi * 1.5 * t),
         0.1 * np.cos(2 * np.pi * 1.5 * t),
         1.0 + 0.15 * np.sin(2 * np.pi * 3.0 * t),
@@ -59,13 +73,13 @@ def test_extract_features_shape_and_finiteness() -> None:
     zeros = np.zeros((WINDOW_SIZE, 6), dtype=np.float64)
     constant = np.tile([0.0, 0.0, 1.0, 0.0, 0.0, 0.0], (WINDOW_SIZE, 1))
 
-    for arr in (sinusoid, zeros, constant):
+    for arr in (sample, zeros, constant):
         feats = extract_features(arr)
         assert feats.shape == (105,)
         assert feats.dtype == np.float64
         assert np.all(np.isfinite(feats))
 
-    batch = extract_batch_features(np.stack([sinusoid, zeros, constant]))
+    batch = extract_batch_features(np.stack([sample, zeros, constant]))
     assert batch.shape == (3, 105)
     assert np.all(np.isfinite(batch))
 
@@ -108,19 +122,32 @@ def test_parse_serial_line_cases() -> None:
     assert parse_serial_line("ERR,MPU6050_DISCONNECTED") == ("error", "ERR,MPU6050_DISCONNECTED")
 
 
-def test_demo_waveform_generator_scenarios() -> None:
-    """SensorManager DEMO mode emits valid finite 6-axis frames across scenarios."""
+def test_sensor_manager_live_serial_counters() -> None:
+    """SensorManager reads ESP32 CSV frames and increments samples_received counter."""
     sensor = SensorManager()
-    for sc in ("auto", "walking", "standing", "sitting", "laying", "fall"):
-        sensor.set_demo_scenario(sc)
-        reading = sensor.read_next_sample()
-        assert reading is not None
-        assert reading["simulated"] is True
-        vals = [reading[k] for k in ("ax", "ay", "az", "gx", "gy", "gz")]
-        assert all(np.isfinite(v) for v in vals)
+    assert sensor.read_next_sample() is None
+    assert sensor.samples_received == 0
 
-    with pytest.raises(ValueError):
-        sensor.set_demo_scenario("invalid_scenario")
+    sensor.port = "COM99"
+    sensor._serial = _FakeSerialPort([
+        b"INFO,MPU6050_READY,ADDR=0x68\n",
+        b"ax,ay,az,gx,gy,gz\n",
+        b"0.99,-0.16,-0.03,0.01,-0.02,0.00\n",
+        b"1.02,-0.14,0.01,0.05,0.02,-0.01\n",
+    ])
+
+    r1 = sensor.read_next_sample()
+    assert r1 is not None
+    assert r1["connected"] is True
+    assert r1["samples_received"] == 1
+    assert r1["ax"] == pytest.approx(0.99)
+
+    r2 = sensor.read_next_sample()
+    assert r2 is not None
+    assert r2["samples_received"] == 2
+
+    sensor.disconnect()
+    assert sensor.hardware_connected is False
 
 
 def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
@@ -139,7 +166,6 @@ def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
         fall_detected=False,
         fall_probability=0.05,
         is_alert_event=False,
-        mode="DEMO",
         db_path=db_file,
     )
     log_prediction(
@@ -149,7 +175,6 @@ def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
         fall_detected=True,
         fall_probability=0.97,
         is_alert_event=True,
-        mode="LIVE",
         db_path=db_file,
     )
 
@@ -157,9 +182,7 @@ def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
     assert len(items) == 2
     assert items[0]["activity"] == "Falling"
     assert items[0]["fall_detected"] is True
-    assert items[0]["simulated"] is False
     assert items[1]["activity"] == "Walking"
-    assert items[1]["simulated"] is True
 
     clear_history(db_file)
     assert get_recent_history(limit=10, db_path=db_file) == []
@@ -170,105 +193,75 @@ def test_saved_models_and_fall_debouncing() -> None:
     engine = PredictionEngine(fall_cooldown_seconds=10.0)
     status = engine.get_model_status()
     assert status["activity_model_loaded"] is True
+    assert status["fall_model_loaded"] is True
+    assert engine.get_model_summary().get("activity_model", {}).get("algorithm") == "SVM (RBF)"
 
     standing_win = np.tile([1.0, -0.16, -0.03, 0.0, 0.0, 0.0], (WINDOW_SIZE, 1))
-    res_stand = engine.predict_window(standing_win, mode="DEMO", now_ts=100.0)
+    res_stand = engine.predict_window(standing_win, now_ts=100.0)
     assert res_stand["raw_activity"] in ACTIVITY_LABELS
     assert res_stand["fall_detected"] is False
     assert res_stand["fall_status"] == "Normal"
 
     fall_win = _make_synthetic_fall_window()
-    res_f1 = engine.predict_window(fall_win, mode="DEMO", now_ts=120.0)
+    res_f1 = engine.predict_window(fall_win, now_ts=120.0)
     assert res_f1["fall_detected"] is True
     assert res_f1["is_new_alert"] is True
     assert res_f1["fall_status"] == "Possible Fall Detected"
 
-    res_f2 = engine.predict_window(fall_win, mode="DEMO", now_ts=121.0)
+    res_f2 = engine.predict_window(fall_win, now_ts=121.0)
     assert res_f2["fall_detected"] is True
     assert res_f2["is_new_alert"] is False
 
-    # Acknowledge suppresses banner for lingering frames within cooldown
     ack = engine.acknowledge_fall(now_ts=121.5)
     assert ack["active_fall_alert"] is False
     assert ack["fall_status"] == "Normal"
 
-    res_lingering = engine.predict_window(fall_win, mode="DEMO", now_ts=123.0)
+    res_lingering = engine.predict_window(fall_win, now_ts=123.0)
     assert res_lingering["fall_status"] == "Normal"
     assert res_lingering["is_new_alert"] is False
 
-    # After cooldown expires, a subsequent fall triggers a new alert cleanly
-    res_new = engine.predict_window(fall_win, mode="DEMO", now_ts=135.0)
+    res_new = engine.predict_window(fall_win, now_ts=135.0)
     assert res_new["is_new_alert"] is True
     assert res_new["fall_status"] == "Possible Fall Detected"
 
 
-def test_demo_fall_scenario_triggers_prediction_engine() -> None:
-    """DEMO simulated 'fall' waveform genuinely triggers fall detection in PredictionEngine."""
-    sensor = SensorManager()
-    engine = PredictionEngine()
-    sensor.set_demo_scenario("fall")
-
-    preds = []
-    for i in range(180):
-        r = sensor.read_next_sample()
-        assert r is not None
-        assert r["simulated"] is True
-        p = engine.add_sample(
-            [r["ax"], r["ay"], r["az"], r["gx"], r["gy"], r["gz"]],
-            mode=r["mode"],
-            now_ts=10.0 + i * 0.02,
-        )
-        if p is not None:
-            preds.append(p)
-
-    assert len(preds) >= 2
-    assert any(p["fall_detected"] for p in preds), (
-        f"Expected simulated fall scenario to trigger fall_detected=True, got {preds}"
-    )
-
-
 def test_fastapi_endpoints_and_websocket(tmp_path: Path) -> None:
-    """FastAPI REST endpoints, modular static JS assets, and /ws respond cleanly."""
+    """FastAPI LIVE-only REST endpoints, assets, /api/models, and /ws respond cleanly."""
     app = create_app(db_path=tmp_path / "api_test.db", start_worker=False)
     with TestClient(app) as client:
         r_idx = client.get("/")
         assert r_idx.status_code == 200
         assert "Guardian" in r_idx.text
+        assert "DEMO MODE" not in r_idx.text
 
         for asset in ("/static/style.css", "/static/script.js"):
-            r_asset = client.get(asset)
-            assert r_asset.status_code == 200
+            assert client.get(asset).status_code == 200
 
         r_status = client.get("/api/status")
         assert r_status.status_code == 200
         s_json = r_status.json()
         assert s_json["backend_connected"] is True
-        assert s_json["mode"] == "DEMO"
-        assert s_json["simulated"] is True
         assert s_json["activity_model_loaded"] is True
+        assert s_json["fall_model_loaded"] is True
 
         r_read = client.get("/api/current-reading")
         assert r_read.status_code == 200
-        assert r_read.json()["simulated"] is True
+        assert r_read.json()["samples_received"] == 0
 
         r_pred = client.get("/api/prediction")
         assert r_pred.status_code == 200
-        assert "fall_status" in r_pred.json()
+        assert r_pred.json()["activity"] == "Waiting for ESP32"
 
-        r_hist = client.get("/api/history?limit=10")
-        assert r_hist.status_code == 200
-        assert "items" in r_hist.json()
+        assert client.get("/api/history?limit=10").status_code == 200
+        assert client.get("/api/ports").status_code == 200
 
-        r_ports = client.get("/api/ports")
-        assert r_ports.status_code == 200
-        assert "ports" in r_ports.json()
+        r_models = client.get("/api/models")
+        assert r_models.status_code == 200
+        assert r_models.json()["fall_model"]["algorithm"] == "XGBoost"
 
-        r_sc = client.post("/api/demo/scenario", json={"scenario": "walking"})
-        assert r_sc.status_code == 200
-        assert r_sc.json()["scenario"] == "walking"
-
-        r_bad = client.post("/api/mode", json={"mode": "INVALID"})
-        assert r_bad.status_code == 400
+        r_disc = client.post("/api/disconnect")
+        assert r_disc.status_code == 200
+        assert r_disc.json()["hardware_connected"] is False
 
         r_ack = client.post("/api/fall/acknowledge")
         assert r_ack.status_code == 200

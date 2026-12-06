@@ -1,4 +1,4 @@
-"""Simple SQLite helper to store and read Guardian prediction history."""
+"""Simple SQLite helper to store and read real ESP32 prediction history."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
                 fall_detected INTEGER NOT NULL,
                 fall_probability REAL NOT NULL,
                 is_alert_event INTEGER NOT NULL DEFAULT 0,
-                mode TEXT NOT NULL
+                mode TEXT NOT NULL DEFAULT 'LIVE'
             )
             """
         )
@@ -58,7 +58,7 @@ def log_prediction(
     fall_detected: bool,
     fall_probability: float,
     is_alert_event: bool,
-    mode: str,
+    mode: str = "LIVE",
     db_path: Path | str = DEFAULT_DB_PATH,
 ) -> int:
     """Save one prediction row and return its new ID."""
@@ -109,7 +109,6 @@ def get_recent_history(
             "fall_probability": float(r["fall_probability"]),
             "is_alert_event": bool(r["is_alert_event"]),
             "mode": r["mode"],
-            "simulated": r["mode"] == "DEMO",
         }
         for r in rows
     ]

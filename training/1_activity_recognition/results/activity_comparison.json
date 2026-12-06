@@ -1,0 +1,140 @@
+{
+  "dataset": "UCI HAR Dataset (raw 6-axis Inertial Signals @ 50 Hz)",
+  "train_windows": 7352,
+  "test_windows": 2947,
+  "train_subjects": [
+    1,
+    3,
+    5,
+    6,
+    7,
+    8,
+    11,
+    14,
+    15,
+    16,
+    17,
+    19,
+    21,
+    22,
+    23,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+  ],
+  "test_subjects": [
+    2,
+    4,
+    9,
+    10,
+    12,
+    13,
+    18,
+    20,
+    24
+  ],
+  "selected_model": "SVM (RBF)",
+  "comparison": [
+    {
+      "model": "SVM (RBF)",
+      "accuracy": 0.9203,
+      "macro_precision": 0.9218,
+      "macro_recall": 0.9192,
+      "macro_f1": 0.92,
+      "weighted_f1": 0.9202
+    },
+    {
+      "model": "XGBoost",
+      "accuracy": 0.9121,
+      "macro_precision": 0.9148,
+      "macro_recall": 0.9093,
+      "macro_f1": 0.9106,
+      "weighted_f1": 0.9117
+    },
+    {
+      "model": "Random Forest",
+      "accuracy": 0.8941,
+      "macro_precision": 0.8963,
+      "macro_recall": 0.891,
+      "macro_f1": 0.8925,
+      "weighted_f1": 0.894
+    },
+    {
+      "model": "KNN (k=7)",
+      "accuracy": 0.8663,
+      "macro_precision": 0.8754,
+      "macro_recall": 0.8618,
+      "macro_f1": 0.8636,
+      "weighted_f1": 0.8654
+    },
+    {
+      "model": "Decision Tree",
+      "accuracy": 0.8605,
+      "macro_precision": 0.8605,
+      "macro_recall": 0.8557,
+      "macro_f1": 0.8569,
+      "weighted_f1": 0.86
+    }
+  ],
+  "confusion_matrix": [
+    [
+      470,
+      19,
+      7,
+      0,
+      0,
+      0
+    ],
+    [
+      53,
+      413,
+      5,
+      0,
+      0,
+      0
+    ],
+    [
+      10,
+      18,
+      392,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      419,
+      72,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      50,
+      481,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      537
+    ]
+  ],
+  "labels": [
+    "Walking",
+    "Walking Upstairs",
+    "Walking Downstairs",
+    "Sitting",
+    "Standing",
+    "Laying"
+  ]
+}

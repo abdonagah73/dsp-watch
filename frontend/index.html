@@ -3,50 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Guardian AI Fall Detection and Human Activity Recognition monitoring dashboard for ESP32 and MPU6050 wearable sensors." />
+  <meta name="description" content="Guardian AI Fall Detection and Human Activity Recognition monitoring dashboard for live ESP32 and MPU6050 sensors." />
   <title>Guardian — AI Fall Detection &amp; Activity Monitoring</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23527A78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M8.5 12.5l2.2 2.2 4.8-4.8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <script src="/static/script.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
   <div class="app-shell">
-    <!-- 1. Header -->
+    <!-- 1. Centered Project Title Header -->
     <header class="top-header">
-      <div class="brand-group">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            <path d="M8.5 12.5l2.2 2.2 4.8-4.8"/>
-          </svg>
-        </div>
-        <div>
+      <div class="brand-center">
+        <div class="brand-title-row">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M8.5 12.5l2.2 2.2 4.8-4.8"/>
+            </svg>
+          </div>
           <h1 class="brand-title">Guardian</h1>
-          <p class="brand-subtitle">AI Fall Detection &amp; Activity Monitoring</p>
         </div>
-      </div>
-
-      <nav class="header-nav" aria-label="Dashboard sections">
-        <a class="nav-link" href="#heading-activity">Status</a>
-        <a class="nav-link" href="#heading-sensors">Sensors</a>
-        <a class="nav-link" href="#heading-history">History</a>
-        <a class="nav-link" href="#heading-system">System</a>
-      </nav>
-
-      <div class="header-status-group">
-        <span id="mode-pill" class="pill pill-demo" aria-live="polite">
-          DEMO MODE (Simulated)
-        </span>
-        <div class="hw-indicator" id="hw-indicator">
-          <span class="status-dot dot-warning" id="hw-dot" aria-hidden="true"></span>
-          <span id="hw-status-text">Simulated Input</span>
-        </div>
+        <p class="brand-subtitle">AI Fall Detection &amp; Activity Monitoring</p>
       </div>
     </header>
 
@@ -55,12 +37,12 @@
       <section class="card card-activity" aria-labelledby="heading-activity">
         <div class="card-header">
           <h2 id="heading-activity" class="card-title">Current Activity</h2>
-          <span id="activity-mode-note" class="badge-subtle">Simulated</span>
+          <span id="activity-hw-badge" class="badge-subtle">ESP32 Live</span>
         </div>
         <div class="activity-body">
           <div class="activity-main">
-            <span id="current-activity" class="activity-name" aria-live="polite">Initializing...</span>
-            <span id="activity-timestamp" class="muted-meta">Waiting for 128-sample window...</span>
+            <span id="current-activity" class="activity-name" aria-live="polite">Waiting for ESP32</span>
+            <span id="activity-timestamp" class="muted-meta">Connect ESP32 to begin classification.</span>
           </div>
           <div class="confidence-block">
             <div class="confidence-row">
@@ -104,16 +86,16 @@
         </div>
       </section>
 
-      <!-- 4. Sensor Readings -->
+      <!-- 4. Live ESP32 Sensor Counters (No Chart / No Simulation) -->
       <section class="card card-sensors span-2" aria-labelledby="heading-sensors">
         <div class="card-header">
           <div>
-            <h2 id="heading-sensors" class="card-title">MPU6050 Sensor Readings</h2>
-            <p class="muted-meta">6-axis motion stream at 50 Hz (Accelerometer in g, Gyroscope in rad/s)</p>
+            <h2 id="heading-sensors" class="card-title">ESP32 Live Sensor Counters</h2>
+            <p class="muted-meta">Direct MPU6050 readings over USB Serial @ 50 Hz</p>
           </div>
-          <div class="tab-group" role="tablist" aria-label="Sensor chart series">
-            <button type="button" class="tab-btn active" data-series="accel" role="tab" aria-selected="true">Accelerometer</button>
-            <button type="button" class="tab-btn" data-series="gyro" role="tab" aria-selected="false">Gyroscope</button>
+          <div class="hw-indicator" id="hw-indicator">
+            <span class="status-dot dot-danger" id="hw-dot" aria-hidden="true"></span>
+            <span id="hw-status-text">ESP32 Disconnected</span>
           </div>
         </div>
 
@@ -150,9 +132,23 @@
           </div>
         </div>
 
-        <div class="chart-wrapper">
-          <canvas id="sensor-chart" aria-label="Live sensor waveform chart"></canvas>
-          <p id="chart-fallback" class="muted-meta hidden">Chart preview unavailable offline; numeric readings remain live.</p>
+        <div class="counters-summary-grid">
+          <div class="counter-box">
+            <span class="sensor-axis">Total Acceleration</span>
+            <span id="val-acc-mag" class="counter-val tabular-value">0.000 <small>g</small></span>
+          </div>
+          <div class="counter-box">
+            <span class="sensor-axis">Total Rotation</span>
+            <span id="val-gyro-mag" class="counter-val tabular-value">0.000 <small>rad/s</small></span>
+          </div>
+          <div class="counter-box">
+            <span class="sensor-axis">Samples Received</span>
+            <span id="val-samples-count" class="counter-val tabular-value">0</span>
+          </div>
+          <div class="counter-box">
+            <span class="sensor-axis">Window Buffer</span>
+            <span id="val-buffer-count" class="counter-val tabular-value">0 / 128</span>
+          </div>
         </div>
       </section>
 
@@ -164,16 +160,16 @@
         </div>
         <div class="history-list-wrap">
           <ul id="history-list" class="history-list">
-            <li class="history-empty">Waiting for first prediction...</li>
+            <li class="history-empty">No ESP32 predictions recorded yet.</li>
           </ul>
         </div>
       </section>
 
-      <!-- 6. System Information & Controls -->
+      <!-- 6. ESP32 Connection & Trained Models -->
       <section class="card card-system" aria-labelledby="heading-system">
         <div class="card-header">
-          <h2 id="heading-system" class="card-title">System Information</h2>
-          <span id="buffer-pill" class="badge-subtle tabular-value">Window: 0/128</span>
+          <h2 id="heading-system" class="card-title">ESP32 &amp; Saved Models</h2>
+          <span id="sys-backend-pill" class="badge-subtle">Connecting...</span>
         </div>
 
         <dl class="sys-info-list">
@@ -186,48 +182,30 @@
             <dd id="sys-fall-model">Loading...</dd>
           </div>
           <div class="sys-row">
-            <dt>Hardware Connection</dt>
-            <dd id="sys-hardware">Disconnected (Demo Mode)</dd>
+            <dt>ESP32 Connection</dt>
+            <dd id="sys-hardware">Disconnected</dd>
           </div>
           <div class="sys-row">
             <dt>Backend Stream</dt>
             <dd id="sys-backend">Connecting...</dd>
-          </div>
-          <div class="sys-row">
-            <dt>Operating Mode</dt>
-            <dd id="sys-mode">DEMO (Simulated)</dd>
           </div>
         </dl>
 
         <div class="controls-divider"></div>
 
         <div class="control-block">
-          <label class="label-sm" for="port-select">ESP32 Serial Port &amp; Mode</label>
+          <label class="label-sm" for="port-select">ESP32 Serial Port (USB 115200 baud)</label>
           <div class="control-row">
             <select id="port-select" class="input-select" aria-label="Serial COM port">
-              <option value="">Auto-detect / No device</option>
+              <option value="">Auto-detect ESP32 port</option>
             </select>
             <button type="button" id="refresh-ports-btn" class="btn btn-secondary">Refresh</button>
           </div>
           <div class="control-row mode-buttons">
-            <button type="button" id="btn-mode-demo" class="btn btn-primary">Use DEMO Mode</button>
-            <button type="button" id="btn-mode-live" class="btn btn-secondary">Connect LIVE Hardware</button>
+            <button type="button" id="btn-connect" class="btn btn-primary">Connect ESP32</button>
+            <button type="button" id="btn-disconnect" class="btn btn-secondary">Disconnect</button>
           </div>
           <p id="control-feedback" class="muted-meta" aria-live="polite"></p>
-        </div>
-
-        <div id="demo-controls" class="demo-panel">
-          <div class="demo-panel-header">
-            <span class="label-sm">Demo Simulation Controls (Simulated Data Only)</span>
-          </div>
-          <div class="demo-btn-grid">
-            <button type="button" class="btn btn-chip active" data-scenario="auto">Auto Cycle</button>
-            <button type="button" class="btn btn-chip" data-scenario="walking">Walking</button>
-            <button type="button" class="btn btn-chip" data-scenario="standing">Standing</button>
-            <button type="button" class="btn btn-chip" data-scenario="sitting">Sitting</button>
-            <button type="button" class="btn btn-chip" data-scenario="laying">Laying</button>
-            <button type="button" class="btn btn-danger-chip" data-scenario="fall">Trigger Simulated Fall</button>
-          </div>
         </div>
       </section>
     </main>
