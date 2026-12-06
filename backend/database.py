@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "guardian.db"
+from backend.config import DEFAULT_DB_PATH
 
 
-def _connect(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+@contextlib.contextmanager
+def _connect(db_path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
+    """Open a SQLite connection, commit/rollback cleanly, and always close."""
+    conn = sqlite3.connect(str(db_path), timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
-    """Create the prediction_history table if it does not exist."""
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    """Create the prediction_history table and enable WAL mode for file DBs."""
+    is_memory = str(db_path) == ":memory:"
+    if not is_memory:
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     with _connect(db_path) as conn:
+        if not is_memory:
+            conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS prediction_history (
@@ -33,7 +48,6 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             )
             """
         )
-        conn.commit()
 
 
 def log_prediction(
@@ -65,7 +79,6 @@ def log_prediction(
                 mode,
             ),
         )
-        conn.commit()
         return int(cur.lastrowid)
 
 
@@ -106,4 +119,3 @@ def clear_history(db_path: Path | str = DEFAULT_DB_PATH) -> None:
     """Delete all stored prediction history rows."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM prediction_history")
-        conn.commit()

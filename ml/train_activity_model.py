@@ -8,16 +8,11 @@ and test (9 subjects).
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 import joblib
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
-import seaborn as sns
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
@@ -29,7 +24,6 @@ from sklearn.metrics import (
 )
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
@@ -45,6 +39,7 @@ from backend.preprocessing import (  # noqa: E402
     WINDOW_SIZE,
     extract_batch_features,
 )
+from ml.common import build_calibrated_svc, save_training_reports  # noqa: E402
 
 UCI_DIR = ROOT_DIR / "datasets" / "UCI HAR Dataset"
 MODELS_DIR = ROOT_DIR / "models"
@@ -82,9 +77,7 @@ def build_models() -> dict[str, object]:
             n_estimators=200, random_state=42, n_jobs=-1
         ),
         "Decision Tree": DecisionTreeClassifier(random_state=42),
-        "SVM (RBF)": SVC(
-            kernel="rbf", C=10.0, probability=True, random_state=42
-        ),
+        "SVM (RBF)": build_calibrated_svc(10.0, random_state=42),
         "KNN (k=7)": KNeighborsClassifier(
             n_neighbors=7, weights="distance", n_jobs=-1
         ),
@@ -97,28 +90,6 @@ def build_models() -> dict[str, object]:
             eval_metric="mlogloss",
         ),
     }
-
-
-def save_confusion_matrix(
-    cm: np.ndarray, labels: list[str], title: str, out_path: Path
-) -> None:
-    plt.figure(figsize=(8, 6.5))
-    sns.heatmap(
-        cm,
-        annot=True,
-        fmt="d",
-        cmap="Teal" if "Teal" in plt.colormaps() else "Blues",
-        xticklabels=labels,
-        yticklabels=labels,
-    )
-    plt.title(title)
-    plt.xlabel("Predicted Label")
-    plt.ylabel("True Label")
-    plt.xticks(rotation=30, ha="right")
-    plt.yticks(rotation=0)
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=180)
-    plt.close()
 
 
 def main() -> int:
@@ -224,19 +195,17 @@ def main() -> int:
         "confusion_matrix": cms[best_name].tolist(),
         "labels": ACTIVITY_LABELS,
     }
-    (REPORTS_DIR / "activity_comparison.json").write_text(
-        json.dumps(payload, indent=2), encoding="utf-8"
-    )
-    (REPORTS_DIR / "activity_classification_report.txt").write_text(
-        f"Best Model: {best_name}\n\n{reports_text[best_name]}\n"
-        f"Confusion Matrix:\n{cms[best_name]}\n",
-        encoding="utf-8",
-    )
-    save_confusion_matrix(
-        cms[best_name],
-        ACTIVITY_LABELS,
-        f"UCI HAR Activity Recognition — {best_name} (Acc={best_row['accuracy']:.2%})",
-        REPORTS_DIR / "activity_confusion_matrix.png",
+    save_training_reports(
+        reports_dir=REPORTS_DIR,
+        prefix="activity",
+        comparison_payload=payload,
+        best_name=best_name,
+        classification_text=reports_text[best_name],
+        cm=cms[best_name],
+        labels=ACTIVITY_LABELS,
+        cm_title=f"UCI HAR Activity Recognition — {best_name} (Acc={best_row['accuracy']:.2%})",
+        figsize=(8, 6.5),
+        rotate_xticks=30,
     )
 
     print("Saved activity_model.pkl, scaler.pkl, preprocessing.pkl and reports.")

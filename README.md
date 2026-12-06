@@ -33,10 +33,10 @@ Before training any new models, all four existing notebooks in the workspace wer
 
 | Notebook | Dataset / Source | Findings | Reusable Saved Model? |
 | :--- | :--- | :--- | :--- |
-| [guardian-angel.ipynb](guardian-angel.ipynb) | `sisfall-enhanced` (`/kaggle/input/...`, 200 Hz, 3 classes) | 1D SeparableCNN + Attention-RNN ensemble (86,249 params). Reported 98.09% acc, 0.7442 macro-F1, 90.13% Fall recall (`94.33%` pre-tuning). | No — weights saved only on Kaggle `/kaggle/working/`, and expects 200 Hz SisFall-Enhanced scaling. |
-| [sisfall-wearable-fall-detection-ml.ipynb](sisfall-wearable-fall-detection-ml.ipynb) | `sisfall-enhanced` (`/kaggle/input/...`) | **Critical reshape bug:** loaded one-hot `y` `(77871, 3)` as 1D `(233613,)` and reshaped `X` `(77871, 256, 6)` into `(233613, 512)`, corrupting window alignment and labels. | No — invalid results due to reshape bug. |
-| [sisfall-3class.ipynb](sisfall-3class.ipynb) | `sisfall-enhanced` + raw SisFall | Data-preparation script only; no model training; inherits the same `(233613, 512)` reshape assumption. | No — prep script only. |
-| [labwork-3-ml-and-dm-ii-classification-i.ipynb](labwork-3-ml-and-dm-ii-classification-i.ipynb) | Iris, Seeds, Wine, and UCI HAR (`561` features via official UCI zip URL) | Academic KNN & Perceptron lab; Perceptron on UCI HAR achieved `16.83%` test accuracy. | No — academic baseline only, but provided the official UCI HAR download URL. |
+| [notebooks/guardian-angel.ipynb](notebooks/guardian-angel.ipynb) | `sisfall-enhanced` (`/kaggle/input/...`, 200 Hz, 3 classes) | 1D SeparableCNN + Attention-RNN ensemble (86,249 params). Reported 98.09% acc, 0.7442 macro-F1, 90.13% Fall recall (`94.33%` pre-tuning). | No — weights saved only on Kaggle `/kaggle/working/`, and expects 200 Hz SisFall-Enhanced scaling. |
+| [notebooks/sisfall-wearable-fall-detection-ml.ipynb](notebooks/sisfall-wearable-fall-detection-ml.ipynb) | `sisfall-enhanced` (`/kaggle/input/...`) | **Critical reshape bug:** loaded one-hot `y` `(77871, 3)` as 1D `(233613,)` and reshaped `X` `(77871, 256, 6)` into `(233613, 512)`, corrupting window alignment and labels. | No — invalid results due to reshape bug. |
+| [notebooks/sisfall-3class.ipynb](notebooks/sisfall-3class.ipynb) | `sisfall-enhanced` + raw SisFall | Data-preparation script only; no model training; inherits the same `(233613, 512)` reshape assumption. | No — prep script only. |
+| [notebooks/labwork-3-ml-and-dm-ii-classification-i.ipynb](notebooks/labwork-3-ml-and-dm-ii-classification-i.ipynb) | Iris, Seeds, Wine, and UCI HAR (`561` features via official UCI zip URL) | Academic KNN & Perceptron lab; Perceptron on UCI HAR achieved `16.83%` test accuracy. | No — academic baseline only, but provided the official UCI HAR download URL. |
 
 ### Decision (Case C — Train Compatible Models Locally)
 Because no saved models existed locally and the MPU6050 streams **6 raw axes at 50 Hz** (`ax, ay, az` in `g`; `gx, gy, gz` in `rad/s`), we built a unified 50 Hz pipeline (`backend/preprocessing.py`) used identically during both training and real-time inference:
@@ -151,9 +151,26 @@ Open your browser at: **http://127.0.0.1:8000**
 - `POST /api/fall/acknowledge` — Clear the active fall alert banner
 - `WS /ws` — Real-time telemetry stream
 
+CORS defaults to `http://127.0.0.1:8000` and `http://localhost:8000` (override with `GUARDIAN_CORS_ORIGINS` comma-separated environment variable if needed).
+
 ---
 
-## 8. Known Limitations & Future Improvements
+## 8. Project Structure
+
+```text
+dsp watch/
+├── notebooks/               # Original reference Kaggle notebooks
+├── ml/                      # Dataset downloaders, shared reporting, and training scripts
+├── models/                  # Trained .pkl models, scalers, and evaluation reports
+├── hardware/                # esp32_sensor.ino (50 Hz I2C MPU6050 firmware)
+├── backend/                 # config, schemas, preprocessing, simulator, sensor, prediction, database, main
+├── frontend/                # Single-page dashboard (index.html, style.css, js/{api,chart,ui,app}.js)
+└── tests/                   # Pytest unit & integration suite
+```
+
+---
+
+## 9. Known Limitations & Future Improvements
 
 - **Sensor Mounting & Axis Orientation:** UCI HAR was recorded with a waist-mounted smartphone (`+X` roughly vertical), while SisFall was recorded with a waist-mounted sensor module (`-Y` roughly vertical). Rotating the MPU6050 to a different body location (e.g., wrist) can shift per-axis means relative to UCI HAR activity classes, even though magnitude/frequency/tilt features help fall detection generalize.
 - **Sampling Rate & Filtering:** SisFall (`200 Hz`) is downsampled to `50 Hz` and the MPU6050 DLPF is configured to `21 Hz` to avoid aliasing; future work can add gravity/body linear separation (`0.3 Hz` high-pass) calibrated per user.

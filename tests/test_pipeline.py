@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,8 @@ from backend.preprocessing import (
     extract_batch_features,
     extract_features,
 )
-from backend.sensor import SensorManager
+from backend.sensor import SensorManager, parse_serial_line
+from backend.simulator import DemoWaveformGenerator
 
 
 def _make_synthetic_fall_window() -> np.ndarray:
@@ -92,10 +94,43 @@ def test_tilt_change_and_biomechanical_fall_score() -> None:
     assert fall_res["fall_probability"] >= 0.65
 
 
-def test_database_logging_and_history(tmp_path: Path) -> None:
-    """SQLite database initializes, logs predictions, retrieves newest first, and clears."""
+def test_parse_serial_line_cases() -> None:
+    """parse_serial_line handles CSV samples, ESP32 status/error lines, and malformed text."""
+    kind, payload = parse_serial_line("0.12,-0.05,0.99,0.01,-0.02,0.03\n")
+    assert kind == "sample"
+    assert payload == pytest.approx([0.12, -0.05, 0.99, 0.01, -0.02, 0.03])
+
+    assert parse_serial_line("INFO,MPU6050_READY,ADDR=0x68") == ("ignore", None)
+    assert parse_serial_line("ax,ay,az,gx,gy,gz") == ("ignore", None)
+    assert parse_serial_line("   ") == ("ignore", None)
+    assert parse_serial_line("1.0,2.0,bad,0,0,0") == ("ignore", None)
+    assert parse_serial_line("1.0,2.0,3.0") == ("ignore", None)
+    assert parse_serial_line("nan,0,0,0,0,0") == ("ignore", None)
+    assert parse_serial_line("ERR,MPU6050_DISCONNECTED") == ("error", "ERR,MPU6050_DISCONNECTED")
+
+
+def test_demo_waveform_generator_scenarios() -> None:
+    """DemoWaveformGenerator emits valid finite 6-axis frames across scenarios."""
+    gen = DemoWaveformGenerator(seed=7)
+    for sc in ("auto", "walking", "standing", "sitting", "laying", "fall"):
+        gen.set_scenario(sc)
+        sample = gen.next_sample()
+        assert len(sample) == 6
+        assert all(np.isfinite(v) for v in sample)
+
+    with pytest.raises(ValueError):
+        gen.set_scenario("invalid_scenario")
+
+
+def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
+    """SQLite uses WAL mode, closes connections cleanly, and retrieves newest first."""
     db_file = tmp_path / "guardian_test.db"
     init_db(db_file)
+
+    with sqlite3.connect(str(db_file)) as check_conn:
+        mode = check_conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        assert str(mode).lower() == "wal"
+
     log_prediction(
         timestamp="2026-12-06T12:00:00+00:00",
         activity="Walking",
@@ -130,19 +165,17 @@ def test_database_logging_and_history(tmp_path: Path) -> None:
 
 
 def test_saved_models_and_fall_debouncing() -> None:
-    """Loaded activity & fall models predict cleanly and debounce consecutive fall windows."""
-    engine = PredictionEngine()
+    """Loaded activity & fall models predict cleanly, debounce, and honor acknowledge."""
+    engine = PredictionEngine(fall_cooldown_seconds=10.0)
     status = engine.get_model_status()
     assert status["activity_model_loaded"] is True
 
-    # Standing upright window should not trigger a fall
     standing_win = np.tile([1.0, -0.16, -0.03, 0.0, 0.0, 0.0], (WINDOW_SIZE, 1))
     res_stand = engine.predict_window(standing_win, mode="DEMO", now_ts=100.0)
     assert res_stand["raw_activity"] in ACTIVITY_LABELS
     assert res_stand["fall_detected"] is False
     assert res_stand["fall_status"] == "Normal"
 
-    # Two consecutive fall windows within 10s cooldown -> 1 new alert, 2nd suppressed
     fall_win = _make_synthetic_fall_window()
     res_f1 = engine.predict_window(fall_win, mode="DEMO", now_ts=120.0)
     assert res_f1["fall_detected"] is True
@@ -153,8 +186,19 @@ def test_saved_models_and_fall_debouncing() -> None:
     assert res_f2["fall_detected"] is True
     assert res_f2["is_new_alert"] is False
 
-    ack = engine.acknowledge_fall()
+    # Acknowledge suppresses banner for lingering frames within cooldown
+    ack = engine.acknowledge_fall(now_ts=121.5)
     assert ack["active_fall_alert"] is False
+    assert ack["fall_status"] == "Normal"
+
+    res_lingering = engine.predict_window(fall_win, mode="DEMO", now_ts=123.0)
+    assert res_lingering["fall_status"] == "Normal"
+    assert res_lingering["is_new_alert"] is False
+
+    # After cooldown expires, a subsequent fall triggers a new alert cleanly
+    res_new = engine.predict_window(fall_win, mode="DEMO", now_ts=135.0)
+    assert res_new["is_new_alert"] is True
+    assert res_new["fall_status"] == "Possible Fall Detected"
 
 
 def test_demo_fall_scenario_triggers_prediction_engine() -> None:
@@ -182,13 +226,23 @@ def test_demo_fall_scenario_triggers_prediction_engine() -> None:
     )
 
 
-def test_fastapi_endpoints(tmp_path: Path) -> None:
-    """FastAPI REST endpoints and dashboard route respond with valid schemas."""
+def test_fastapi_endpoints_and_websocket(tmp_path: Path) -> None:
+    """FastAPI REST endpoints, modular static JS assets, and /ws respond cleanly."""
     app = create_app(db_path=tmp_path / "api_test.db", start_worker=False)
     with TestClient(app) as client:
         r_idx = client.get("/")
         assert r_idx.status_code == 200
         assert "Guardian" in r_idx.text
+
+        for asset in (
+            "/static/style.css",
+            "/static/js/app.js",
+            "/static/js/api.js",
+            "/static/js/chart.js",
+            "/static/js/ui.js",
+        ):
+            r_asset = client.get(asset)
+            assert r_asset.status_code == 200
 
         r_status = client.get("/api/status")
         assert r_status.status_code == 200
@@ -224,3 +278,10 @@ def test_fastapi_endpoints(tmp_path: Path) -> None:
         r_ack = client.post("/api/fall/acknowledge")
         assert r_ack.status_code == 200
         assert r_ack.json()["active_fall_alert"] is False
+
+        with client.websocket_connect("/ws") as ws:
+            msg = ws.receive_json()
+            assert msg["type"] == "telemetry"
+            assert "reading" in msg
+            assert "prediction" in msg
+            assert "status" in msg
