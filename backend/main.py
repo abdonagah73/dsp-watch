@@ -1,9 +1,10 @@
-"""FastAPI backend server for Guardian AI Fall Detection & Activity Monitoring."""
+"""FastAPI web server connecting sensors, ML models, SQLite history, and the dashboard."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -12,51 +13,34 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from backend.config import (
-    CORS_ORIGINS,
-    DEFAULT_DB_PATH,
-    FRONTEND_DIR,
-    SAMPLING_RATE,
-)
-from backend.database import get_recent_history, init_db, log_prediction
+from backend.database import DEFAULT_DB_PATH, get_recent_history, init_db, log_prediction
 from backend.prediction import PredictionEngine
-from backend.schemas import DemoScenarioRequest, ModeRequest
+from backend.preprocessing import SAMPLING_RATE
 from backend.sensor import SensorManager
 
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
-def _build_status(
-    sensor_manager: SensorManager, prediction_engine: PredictionEngine
-) -> dict[str, Any]:
-    return {
-        "backend_connected": True,
-        **sensor_manager.get_status(),
-        **prediction_engine.get_model_status(),
-    }
+_env_origins = os.environ.get("GUARDIAN_CORS_ORIGINS", "").strip()
+CORS_ORIGINS = (
+    [o.strip() for o in _env_origins.split(",") if o.strip()]
+    if _env_origins
+    else ["http://127.0.0.1:8000", "http://localhost:8000"]
+)
 
 
-class ConnectionManager:
-    """Tracks active WebSocket clients for live telemetry broadcast."""
+class ModeRequest(BaseModel):
+    mode: str
+    port: str | None = None
 
-    def __init__(self) -> None:
-        self.active: set[WebSocket] = set()
 
-    async def connect(self, ws: WebSocket) -> None:
-        await ws.accept()
-        self.active.add(ws)
+class DemoScenarioRequest(BaseModel):
+    scenario: str
 
-    def disconnect(self, ws: WebSocket) -> None:
-        self.active.discard(ws)
 
-    async def broadcast(self, payload: dict[str, Any]) -> None:
-        stale: list[WebSocket] = []
-        for ws in list(self.active):
-            try:
-                await ws.send_json(payload)
-            except Exception:
-                stale.append(ws)
-        for ws in stale:
-            self.disconnect(ws)
+def _build_status(sensor: SensorManager, engine: PredictionEngine) -> dict[str, Any]:
+    return {"backend_connected": True, **sensor.get_status(), **engine.get_model_status()}
 
 
 def create_app(
@@ -64,20 +48,20 @@ def create_app(
     db_path: Path | str = DEFAULT_DB_PATH,
     start_worker: bool = True,
 ) -> FastAPI:
-    """Create and configure the Guardian FastAPI application."""
-    sensor_manager = SensorManager()
-    prediction_engine = PredictionEngine(auto_load=False)
-    ws_manager = ConnectionManager()
+    """Create the Guardian FastAPI app."""
+    sensor = SensorManager()
+    engine = PredictionEngine(auto_load=False)
+    clients: set[WebSocket] = set()
 
     @contextlib.asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(_app: FastAPI):
         init_db(db_path)
-        await asyncio.to_thread(prediction_engine.load_models)
-        task: asyncio.Task | None = None
-        if start_worker:
-            task = asyncio.create_task(
-                _telemetry_loop(sensor_manager, prediction_engine, ws_manager, db_path)
-            )
+        await asyncio.to_thread(engine.load_models)
+        task = (
+            asyncio.create_task(_telemetry_loop(sensor, engine, clients, db_path))
+            if start_worker
+            else None
+        )
         try:
             yield
         finally:
@@ -85,17 +69,9 @@ def create_app(
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-            sensor_manager.close()
+            sensor.close()
 
-    app = FastAPI(
-        title="Guardian — AI Fall Detection & Activity Monitoring",
-        version="2.0.0",
-        lifespan=lifespan,
-    )
-    app.state.sensor_manager = sensor_manager
-    app.state.prediction_engine = prediction_engine
-    app.state.db_path = db_path
-
+    app = FastAPI(title="Guardian — AI Fall Detection & Activity Monitoring", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -104,30 +80,23 @@ def create_app(
     )
 
     if FRONTEND_DIR.exists():
-        app.mount(
-            "/static",
-            StaticFiles(directory=str(FRONTEND_DIR)),
-            name="static",
-        )
+        app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
     def serve_index() -> FileResponse:
-        index_path = FRONTEND_DIR / "index.html"
-        if not index_path.exists():
-            raise HTTPException(status_code=404, detail="Frontend index.html not found.")
-        return FileResponse(str(index_path))
+        return FileResponse(str(FRONTEND_DIR / "index.html"))
 
     @app.get("/api/status")
     def api_status() -> dict[str, Any]:
-        return _build_status(sensor_manager, prediction_engine)
+        return _build_status(sensor, engine)
 
     @app.get("/api/current-reading")
     def api_current_reading() -> dict[str, Any]:
-        return sensor_manager.get_latest_reading()
+        return sensor.get_latest_reading()
 
     @app.get("/api/prediction")
     def api_prediction() -> dict[str, Any]:
-        return prediction_engine.get_latest_prediction()
+        return engine.get_latest_prediction()
 
     @app.get("/api/history")
     def api_history(limit: int = Query(default=50, ge=1, le=500)) -> dict[str, Any]:
@@ -136,92 +105,80 @@ def create_app(
 
     @app.get("/api/ports")
     def api_ports() -> dict[str, Any]:
-        return {"ports": sensor_manager.list_serial_ports()}
+        return {"ports": sensor.list_serial_ports()}
 
     @app.post("/api/mode")
     def api_set_mode(body: ModeRequest) -> dict[str, Any]:
         try:
-            sensor_manager.set_mode(body.mode, body.port)
+            sensor.set_mode(body.mode, body.port)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        prediction_engine.reset_buffer()
-        return _build_status(sensor_manager, prediction_engine)
+        engine.reset_buffer()
+        return _build_status(sensor, engine)
 
     @app.post("/api/demo/scenario")
     def api_demo_scenario(body: DemoScenarioRequest) -> dict[str, Any]:
         try:
-            res = sensor_manager.set_demo_scenario(body.scenario)
+            res = sensor.set_demo_scenario(body.scenario)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        prediction_engine.reset_buffer()
+        engine.reset_buffer()
         return res
 
     @app.post("/api/fall/acknowledge")
     def api_acknowledge_fall() -> dict[str, Any]:
-        return prediction_engine.acknowledge_fall()
+        return engine.acknowledge_fall()
 
     @app.websocket("/ws")
     async def websocket_telemetry(ws: WebSocket) -> None:
-        await ws_manager.connect(ws)
+        await ws.accept()
+        clients.add(ws)
         try:
             await ws.send_json({
                 "type": "telemetry",
-                "reading": sensor_manager.get_latest_reading(),
-                "prediction": prediction_engine.get_latest_prediction(),
-                "status": _build_status(sensor_manager, prediction_engine),
+                "reading": sensor.get_latest_reading(),
+                "prediction": engine.get_latest_prediction(),
+                "status": _build_status(sensor, engine),
                 "history_updated": False,
             })
             while True:
                 await ws.receive_text()
-        except WebSocketDisconnect:
-            ws_manager.disconnect(ws)
-        except Exception:
-            ws_manager.disconnect(ws)
+        except (WebSocketDisconnect, Exception):
+            clients.discard(ws)
 
     return app
 
 
 async def _telemetry_loop(
-    sensor_manager: SensorManager,
-    prediction_engine: PredictionEngine,
-    ws_manager: ConnectionManager,
+    sensor: SensorManager,
+    engine: PredictionEngine,
+    clients: set[WebSocket],
     db_path: Path | str,
 ) -> None:
-    """50 Hz non-blocking background ingestion + inference + ~10 Hz WebSocket broadcast."""
+    """Background 50 Hz loop: read sensor -> run ML -> save SQLite -> push WebSocket."""
     interval = 1.0 / SAMPLING_RATE
     tick = 0
     last_logged_ts = 0.0
     last_logged_activity = ""
 
     while True:
-        loop_start = time.monotonic()
-        reading = await asyncio.to_thread(sensor_manager.read_next_sample)
+        start = time.monotonic()
+        reading = await asyncio.to_thread(sensor.read_next_sample)
         prediction = None
         did_log = False
 
         if reading is not None:
-            sample = [
-                reading["ax"],
-                reading["ay"],
-                reading["az"],
-                reading["gx"],
-                reading["gy"],
-                reading["gz"],
-            ]
+            sample = [reading[k] for k in ("ax", "ay", "az", "gx", "gy", "gz")]
             prediction = await asyncio.to_thread(
-                prediction_engine.add_sample,
-                sample,
-                mode=reading["mode"],
-                now_ts=loop_start,
+                engine.add_sample, sample, mode=reading["mode"], now_ts=start
             )
 
         if prediction is not None:
-            should_log = (
+            if (
                 prediction["is_new_alert"]
                 or prediction["activity"] != last_logged_activity
-                or (loop_start - last_logged_ts) >= 2.0
-            )
-            if should_log:
+                or (start - last_logged_ts) >= 2.0
+            ):
                 await asyncio.to_thread(
                     log_prediction,
                     timestamp=prediction["timestamp"],
@@ -233,22 +190,26 @@ async def _telemetry_loop(
                     mode=prediction["mode"],
                     db_path=db_path,
                 )
-                last_logged_ts = loop_start
+                last_logged_ts = start
                 last_logged_activity = prediction["activity"]
                 did_log = True
 
         tick += 1
         if prediction is not None or (tick % 5 == 0):
-            await ws_manager.broadcast({
+            payload = {
                 "type": "telemetry",
-                "reading": sensor_manager.get_latest_reading(),
-                "prediction": prediction_engine.get_latest_prediction(),
-                "status": _build_status(sensor_manager, prediction_engine),
+                "reading": sensor.get_latest_reading(),
+                "prediction": engine.get_latest_prediction(),
+                "status": _build_status(sensor, engine),
                 "history_updated": did_log,
-            })
+            }
+            for ws in list(clients):
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    clients.discard(ws)
 
-        elapsed = time.monotonic() - loop_start
-        await asyncio.sleep(max(0.002, interval - elapsed))
+        await asyncio.sleep(max(0.002, interval - (time.monotonic() - start)))
 
 
 app = create_app()

@@ -155,16 +155,20 @@ CORS defaults to `http://127.0.0.1:8000` and `http://localhost:8000` (override w
 
 ---
 
-## 8. Project Structure
+## 8. Project Structure & Arabic Study Guides
+
+- **Presentation Script & Doctor Q&A (Arabic):** [docs/PRESENTATION_GUIDE_AR.md](docs/PRESENTATION_GUIDE_AR.md)
+- **File-by-File Code Walkthrough (Arabic):** [docs/CODE_WALKTHROUGH_AR.md](docs/CODE_WALKTHROUGH_AR.md)
 
 ```text
 dsp watch/
 ├── notebooks/               # Original reference Kaggle notebooks
-├── ml/                      # Dataset downloaders, shared reporting, and training scripts
+├── ml/                      # download_datasets.py, train_activity_model.py, train_fall_model.py
 ├── models/                  # Trained .pkl models, scalers, and evaluation reports
 ├── hardware/                # esp32_sensor.ino (50 Hz I2C MPU6050 firmware)
-├── backend/                 # config, schemas, preprocessing, simulator, sensor, prediction, database, main
-├── frontend/                # Single-page dashboard (index.html, style.css, js/{api,chart,ui,app}.js)
+├── backend/                 # 5 clean files: preprocessing, database, sensor, prediction, main
+├── frontend/                # 3 clean files: index.html, style.css, script.js
+├── docs/                    # Arabic presentation & code walkthrough guides + plans
 └── tests/                   # Pytest unit & integration suite
 ```
 

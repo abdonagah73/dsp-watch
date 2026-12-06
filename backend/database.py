@@ -1,4 +1,4 @@
-"""SQLite persistence layer for Guardian prediction history."""
+"""Simple SQLite helper to store and read Guardian prediction history."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from backend.config import DEFAULT_DB_PATH
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "guardian.db"
 
 
 @contextlib.contextmanager
 def _connect(db_path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
-    """Open a SQLite connection, commit/rollback cleanly, and always close."""
+    """Open SQLite connection, commit/rollback safely, and always close."""
     conn = sqlite3.connect(str(db_path), timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     try:
@@ -27,7 +27,7 @@ def _connect(db_path: Path | str = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connecti
 
 
 def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
-    """Create the prediction_history table and enable WAL mode for file DBs."""
+    """Create the prediction_history table if it does not exist."""
     is_memory = str(db_path) == ":memory:"
     if not is_memory:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +61,7 @@ def log_prediction(
     mode: str,
     db_path: Path | str = DEFAULT_DB_PATH,
 ) -> int:
-    """Insert a prediction row and return its row ID."""
+    """Save one prediction row and return its new ID."""
     with _connect(db_path) as conn:
         cur = conn.execute(
             """
@@ -85,7 +85,7 @@ def log_prediction(
 def get_recent_history(
     limit: int = 50, db_path: Path | str = DEFAULT_DB_PATH
 ) -> list[dict[str, Any]]:
-    """Return recent prediction history rows, newest first."""
+    """Fetch the newest prediction rows (newest first)."""
     safe_limit = max(1, min(int(limit), 500))
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -116,6 +116,6 @@ def get_recent_history(
 
 
 def clear_history(db_path: Path | str = DEFAULT_DB_PATH) -> None:
-    """Delete all stored prediction history rows."""
+    """Delete all rows from prediction_history."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM prediction_history")
