@@ -1,0 +1,14 @@
+Best Model: XGBoost
+
+              precision    recall  f1-score   support
+
+    Non-Fall     0.9990    1.0000    0.9995      4071
+        Fall     1.0000    0.9970    0.9985      1350
+
+    accuracy                         0.9993      5421
+   macro avg     0.9995    0.9985    0.9990      5421
+weighted avg     0.9993    0.9993    0.9993      5421
+
+Confusion Matrix [[TN, FP], [FN, TP]]:
+[[4071    0]
+ [   4 1346]]

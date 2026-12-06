@@ -1,0 +1,39 @@
+{
+  "pipeline_version": "V5",
+  "sampling_rate_hz": 50,
+  "window_size_samples": 128,
+  "num_features": 105,
+  "activity_model": {
+    "model_file": "models/activity_model.pkl",
+    "scaler_file": "models/scaler.pkl",
+    "metadata_file": "models/preprocessing.pkl",
+    "algorithm": "SVM (RBF)",
+    "dataset": "UCI HAR Dataset (raw 6-axis Inertial Signals @ 50 Hz)",
+    "classes": [
+      "Walking",
+      "Walking Upstairs",
+      "Walking Downstairs",
+      "Sitting",
+      "Standing",
+      "Laying"
+    ],
+    "test_accuracy": 0.9203,
+    "test_macro_f1": 0.92
+  },
+  "fall_model": {
+    "model_file": "models/fall_model.pkl",
+    "scaler_file": "models/fall_scaler.pkl",
+    "algorithm": "XGBoost",
+    "dataset": "SisFall Raw Dataset (ADXL345 + ITG3200 downsampled 200Hz -> 50Hz)",
+    "classes": [
+      "Non-Fall",
+      "Fall"
+    ],
+    "test_accuracy": 0.9993,
+    "fall_precision": 1.0,
+    "fall_recall": 0.997,
+    "fall_f1": 0.9985,
+    "false_negatives": 4,
+    "false_positives": 0
+  }
+}

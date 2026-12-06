@@ -10,7 +10,6 @@
   --success: #5A9B78;
   --success-soft: #EDF6F0;
   --warning: #D9A441;
-  --warning-soft: #FDF6E8;
   --danger: #D96B6B;
   --danger-soft: #FDEFEF;
   --radius: 12px;
@@ -50,30 +49,8 @@ body {
   left: 16px;
 }
 
-.header-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.nav-link {
-  color: var(--text-muted-aa);
-  text-decoration: none;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  padding: 6px 10px;
-  border-radius: 6px;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.nav-link:hover,
-.nav-link:focus-visible {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
 .app-shell {
-  max-width: 1280px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 20px 24px 36px;
 }
@@ -86,14 +63,13 @@ body {
   display: none !important;
 }
 
-/* Header */
+/* Centered Project Header */
 .top-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 20px;
+  justify-content: center;
+  text-align: center;
+  padding: 18px 24px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -101,26 +77,32 @@ body {
   margin-bottom: 20px;
 }
 
-.brand-group {
+.brand-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.brand-title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   background: var(--primary-soft);
   color: var(--primary);
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -131,41 +113,12 @@ body {
   color: var(--text-muted-aa);
 }
 
-.header-status-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.pill-demo {
-  background: var(--warning-soft);
-  color: #8A6216;
-  border: 1px solid #F2DFAF;
-}
-
-.pill-live {
-  background: var(--success-soft);
-  color: #2F6649;
-  border: 1px solid #C6E3D2;
-}
-
 .hw-indicator {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -177,7 +130,6 @@ body {
 }
 
 .dot-success { background-color: var(--success); }
-.dot-warning { background-color: var(--warning); }
 .dot-danger  { background-color: var(--danger); }
 
 /* Grid */
@@ -342,34 +294,7 @@ body {
   gap: 10px;
 }
 
-/* Sensor Cards & Chart */
-.tab-group {
-  display: inline-flex;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 3px;
-  gap: 4px;
-}
-
-.tab-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted-aa);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  padding: 5px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.tab-btn.active {
-  background: var(--card);
-  color: var(--primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
+/* Live ESP32 Numeric Counters */
 .sensor-cards-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -380,10 +305,10 @@ body {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px;
+  padding: 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .sensor-axis {
@@ -393,7 +318,7 @@ body {
 }
 
 .sensor-val {
-  font-size: 1.125rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: var(--text);
 }
@@ -403,15 +328,37 @@ body {
   color: var(--text-secondary);
 }
 
-.chart-wrapper {
-  position: relative;
-  height: 220px;
-  width: 100%;
+.counters-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.counter-box {
+  background: var(--primary-soft);
+  border: 1px solid #D7E5E3;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.counter-val {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.counter-val small {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted-aa);
 }
 
 /* History */
 .history-list-wrap {
-  max-height: 360px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
@@ -464,22 +411,13 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
 }
 
-.mode-tag {
+.mode-tag.live {
   font-size: 0.6875rem;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
-}
-
-.mode-tag.demo {
-  background: var(--warning-soft);
-  color: #8A6216;
-}
-
-.mode-tag.live {
   background: var(--success-soft);
   color: #2F6649;
 }
@@ -490,7 +428,7 @@ body {
   padding: 12px 0;
 }
 
-/* System Info & Controls */
+/* System & Connection Controls */
 .sys-info-list {
   margin: 0;
   display: flex;
@@ -554,12 +492,11 @@ body {
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms ease;
 }
 
 .btn:focus-visible,
-.input-select:focus-visible,
-.tab-btn:focus-visible {
+.input-select:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -593,49 +530,12 @@ body {
   background: #FCE4E4;
 }
 
-.demo-panel {
-  background: var(--bg);
-  border: 1px dashed #CBD5DF;
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.demo-btn-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.btn-chip {
-  background: var(--card);
-  color: var(--text);
-  border-color: var(--border);
-  padding: 6px 11px;
-}
-
-.btn-chip.active {
-  background: var(--primary-soft);
-  color: var(--primary);
-  border-color: var(--primary);
-}
-
-.btn-danger-chip {
-  background: var(--danger-soft);
-  color: #A93B3B;
-  border-color: #E8B1B1;
-  padding: 6px 11px;
-}
-
-.btn-danger-chip:hover {
-  background: #FADADA;
-}
-
 @media (max-width: 960px) {
   .sensor-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .counters-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

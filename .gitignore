@@ -24,6 +24,8 @@ Thumbs.db
 
 # Datasets & runtime artifacts
 datasets/
+training/*/dataset/
+training/**/*.zip
 *.zip
 backend/guardian.db
 backend/guardian.db-*

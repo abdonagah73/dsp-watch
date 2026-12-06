@@ -1,4 +1,4 @@
-"""FastAPI web server connecting sensors, ML models, SQLite history, and the dashboard."""
+"""FastAPI server connecting live ESP32 USB Serial, saved ML models, SQLite, and dashboard."""
 
 from __future__ import annotations
 
@@ -30,13 +30,8 @@ CORS_ORIGINS = (
 )
 
 
-class ModeRequest(BaseModel):
-    mode: str
+class ConnectRequest(BaseModel):
     port: str | None = None
-
-
-class DemoScenarioRequest(BaseModel):
-    scenario: str
 
 
 def _build_status(sensor: SensorManager, engine: PredictionEngine) -> dict[str, Any]:
@@ -48,7 +43,7 @@ def create_app(
     db_path: Path | str = DEFAULT_DB_PATH,
     start_worker: bool = True,
 ) -> FastAPI:
-    """Create the Guardian FastAPI app."""
+    """Create the LIVE-only Guardian FastAPI app."""
     sensor = SensorManager()
     engine = PredictionEngine(auto_load=False)
     clients: set[WebSocket] = set()
@@ -107,23 +102,24 @@ def create_app(
     def api_ports() -> dict[str, Any]:
         return {"ports": sensor.list_serial_ports()}
 
-    @app.post("/api/mode")
-    def api_set_mode(body: ModeRequest) -> dict[str, Any]:
+    @app.get("/api/models")
+    def api_models() -> dict[str, Any]:
+        return engine.get_model_summary()
+
+    @app.post("/api/connect")
+    def api_connect(body: ConnectRequest) -> dict[str, Any]:
         try:
-            sensor.set_mode(body.mode, body.port)
+            sensor.connect(body.port)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         engine.reset_buffer()
         return _build_status(sensor, engine)
 
-    @app.post("/api/demo/scenario")
-    def api_demo_scenario(body: DemoScenarioRequest) -> dict[str, Any]:
-        try:
-            res = sensor.set_demo_scenario(body.scenario)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    @app.post("/api/disconnect")
+    def api_disconnect() -> dict[str, Any]:
+        sensor.disconnect()
         engine.reset_buffer()
-        return res
+        return _build_status(sensor, engine)
 
     @app.post("/api/fall/acknowledge")
     def api_acknowledge_fall() -> dict[str, Any]:
@@ -155,7 +151,7 @@ async def _telemetry_loop(
     clients: set[WebSocket],
     db_path: Path | str,
 ) -> None:
-    """Background 50 Hz loop: read sensor -> run ML -> save SQLite -> push WebSocket."""
+    """Background 50 Hz loop: read ESP32 -> run saved ML -> save SQLite -> push WebSocket."""
     interval = 1.0 / SAMPLING_RATE
     tick = 0
     last_logged_ts = 0.0
@@ -170,7 +166,7 @@ async def _telemetry_loop(
         if reading is not None:
             sample = [reading[k] for k in ("ax", "ay", "az", "gx", "gy", "gz")]
             prediction = await asyncio.to_thread(
-                engine.add_sample, sample, mode=reading["mode"], now_ts=start
+                engine.add_sample, sample, now_ts=start
             )
 
         if prediction is not None:
@@ -187,7 +183,7 @@ async def _telemetry_loop(
                     fall_detected=prediction["fall_detected"],
                     fall_probability=prediction["fall_probability"],
                     is_alert_event=prediction["is_new_alert"],
-                    mode=prediction["mode"],
+                    mode="LIVE",
                     db_path=db_path,
                 )
                 last_logged_ts = start

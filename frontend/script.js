@@ -1,81 +1,43 @@
 "use strict";
 
-/* ==================== 1. Helpers ==================== */
-const MAX_POINTS = 90;
-let activeSeries = "accel";
-let sensorChart = null;
-let pollTimer = null;
-const chartBuf = { labels: [], ax: [], ay: [], az: [], gx: [], gy: [], gz: [] };
-
 const $ = (id) => document.getElementById(id);
+let pollTimer = null;
+
 const fmtTime = (iso) => {
-  if (!iso) return "--:--:--";
+  if (!iso) return "Waiting for ESP32...";
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString();
 };
+
 const escapeHtml = (str) =>
-  String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
-/* ==================== 2. Live Chart ==================== */
-function initChart() {
-  const canvas = $("sensor-chart");
-  if (!canvas || typeof window.Chart === "undefined") {
-    $("chart-fallback").classList.remove("hidden");
-    return;
-  }
-  sensorChart = new window.Chart(canvas.getContext("2d"), {
-    type: "line",
-    data: {
-      labels: [],
-      datasets: [
-        { label: "X", data: [], borderColor: "#527A78", borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
-        { label: "Y", data: [], borderColor: "#D9A441", borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
-        { label: "Z", data: [], borderColor: "#5A9B78", borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
-      ],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false, animation: false,
-      plugins: { legend: { position: "top", align: "end", labels: { boxWidth: 12, color: "#263238" } } },
-      scales: { x: { display: false }, y: { grid: { color: "#EEF2F6" }, ticks: { color: "#5A6670", font: { size: 11 } } } },
-    },
-  });
-}
-
-function syncChart() {
-  if (!sensorChart) return;
-  const ds = sensorChart.data.datasets;
-  const isAcc = activeSeries === "accel";
-  sensorChart.data.labels = chartBuf.labels;
-  ds[0].label = isAcc ? "Accel X (g)" : "Gyro X (rad/s)";
-  ds[1].label = isAcc ? "Accel Y (g)" : "Gyro Y (rad/s)";
-  ds[2].label = isAcc ? "Accel Z (g)" : "Gyro Z (rad/s)";
-  ds[0].data = isAcc ? chartBuf.ax : chartBuf.gx;
-  ds[1].data = isAcc ? chartBuf.ay : chartBuf.gy;
-  ds[2].data = isAcc ? chartBuf.az : chartBuf.gz;
-  sensorChart.update("none");
-}
-
-/* ==================== 3. Render Dashboard UI ==================== */
-function updateReading(r) {
+function updateCounters(r) {
   if (!r) return;
   ["ax", "ay", "az", "gx", "gy", "gz"].forEach((k) => {
-    $(`val-${k}`).textContent = Number(r[k]).toFixed(3);
+    $(`val-${k}`).textContent = Number(r[k] || 0).toFixed(3);
   });
-  chartBuf.labels.push(fmtTime(r.timestamp));
-  ["ax", "ay", "az", "gx", "gy", "gz"].forEach((k) => chartBuf[k].push(r[k]));
-  if (chartBuf.labels.length > MAX_POINTS) Object.values(chartBuf).forEach((a) => a.shift());
-  if (!document.hidden) syncChart();
+  $("val-acc-mag").innerHTML = `${Number(r.acc_mag || 0).toFixed(3)} <small>g</small>`;
+  $("val-gyro-mag").innerHTML = `${Number(r.gyro_mag || 0).toFixed(3)} <small>rad/s</small>`;
+  $("val-samples-count").textContent = String(r.samples_received || 0);
 }
 
 function updatePrediction(p) {
   if (!p) return;
   const pct = Math.round((Number(p.confidence) || 0) * 100);
-  $("current-activity").textContent = p.activity || "Initializing...";
-  $("activity-confidence").textContent = `${pct}%`;
+  $("current-activity").textContent = p.activity || "Waiting for ESP32";
+  $("activity-confidence").textContent = p.timestamp ? `${pct}%` : "--%";
   $("confidence-fill").style.width = `${pct}%`;
   $("confidence-track").setAttribute("aria-valuenow", String(pct));
-  $("activity-timestamp").textContent = `Updated ${fmtTime(p.timestamp)}`;
-  $("activity-mode-note").textContent = p.simulated ? "Simulated (DEMO)" : "Live Sensor";
+  $("activity-timestamp").textContent = p.timestamp
+    ? `Updated ${fmtTime(p.timestamp)}`
+    : "Connect ESP32 to begin classification.";
+
+  $("val-buffer-count").textContent = `${p.buffer_fill || 0} / ${p.window_size || 128}`;
   $("fall-prob-pill").textContent = `Risk: ${((Number(p.fall_probability) || 0) * 100).toFixed(1)}%`;
 
   const isAlert = p.fall_status === "Possible Fall Detected";
@@ -84,7 +46,7 @@ function updatePrediction(p) {
   $("fall-status-label").textContent = isAlert ? "Possible Fall Detected" : "Normal";
   $("fall-status-label").classList.toggle("danger-text", isAlert);
   $("fall-status-desc").textContent = isAlert
-    ? (p.simulated ? "Simulated fall detected. Click Acknowledge to clear." : "High-impact fall signature detected. Check user immediately.")
+    ? "High-impact fall signature detected from ESP32. Click Acknowledge to clear."
     : "No fall signature detected in the current motion window.";
   $("acknowledge-btn").classList.toggle("hidden", !isAlert);
   $("fall-alert-region").setAttribute("role", isAlert ? "alert" : "status");
@@ -92,49 +54,45 @@ function updatePrediction(p) {
 
 function updateStatus(s) {
   if (!s) return;
-  const isDemo = Boolean(s.simulated || s.mode === "DEMO");
-  $("mode-pill").textContent = isDemo ? "DEMO MODE (Simulated)" : "LIVE HARDWARE";
-  $("mode-pill").className = isDemo ? "pill pill-demo" : "pill pill-live";
+  const connected = Boolean(s.hardware_connected);
+  $("hw-dot").className = connected ? "status-dot dot-success" : "status-dot dot-danger";
+  $("hw-status-text").textContent = connected
+    ? `ESP32 Connected (${s.port || "USB"})`
+    : "ESP32 Disconnected";
 
-  $("hw-dot").className = isDemo ? "status-dot dot-warning" : (s.hardware_connected ? "status-dot dot-success" : "status-dot dot-danger");
-  $("hw-status-text").textContent = isDemo ? "Simulated Input" : (s.hardware_connected ? `ESP32 (${s.port || "USB"})` : "Hardware Disconnected");
-
-  $("buffer-pill").textContent = `Window: ${s.buffer_fill || 0}/${s.window_size || 128}`;
-  $("sys-activity-model").textContent = s.activity_model_loaded ? `${s.activity_model_name} (Loaded)` : "Not Loaded";
+  $("sys-activity-model").textContent = s.activity_model_loaded
+    ? `${s.activity_model_name} (Loaded)`
+    : "Not Loaded";
   $("sys-fall-model").textContent = `${s.fall_model_name} (${s.fall_model_loaded ? "ML" : "Biomechanical"})`;
-  $("sys-hardware").textContent = isDemo ? "Not Active (DEMO Mode)" : (s.hardware_connected ? `Connected on ${s.port}` : (s.last_error || "Disconnected"));
-  $("sys-mode").textContent = isDemo ? "DEMO (Simulated)" : "LIVE (USB Serial)";
-
-  $("demo-controls").classList.toggle("hidden", !isDemo);
-  $("btn-mode-demo").className = isDemo ? "btn btn-primary" : "btn btn-secondary";
-  $("btn-mode-live").className = !isDemo ? "btn btn-primary" : "btn btn-secondary";
-
-  if (s.demo_scenario) {
-    document.querySelectorAll("[data-scenario]").forEach((b) => b.classList.toggle("active", b.dataset.scenario === s.demo_scenario));
-  }
+  $("sys-hardware").textContent = connected
+    ? `Connected on ${s.port}`
+    : (s.last_error || "Disconnected");
+  $("val-samples-count").textContent = String(s.samples_received || 0);
+  $("val-buffer-count").textContent = `${s.buffer_fill || 0} / ${s.window_size || 128}`;
 }
 
 function renderHistory(items) {
   $("history-count").textContent = `${items.length} events`;
   $("history-list").innerHTML = items.length
-    ? items.map((it) => {
-        const isFall = Boolean(it.fall_detected || it.is_alert_event);
-        return `
-          <li class="history-item ${isFall ? "is-fall" : ""}">
-            <div class="history-left">
-              <span class="history-activity">${escapeHtml(it.activity)}</span>
-              <span class="history-time tabular-value">${fmtTime(it.timestamp)}</span>
-            </div>
-            <div class="history-right">
-              <span class="tabular-value label-sm">${Math.round((Number(it.confidence) || 0) * 100)}%</span>
-              <span class="mode-tag ${it.mode === "LIVE" ? "live" : "demo"}">${escapeHtml(it.mode)}</span>
-            </div>
-          </li>`;
-      }).join("")
-    : '<li class="history-empty">Waiting for first prediction...</li>';
+    ? items
+        .map((it) => {
+          const isFall = Boolean(it.fall_detected || it.is_alert_event);
+          return `
+            <li class="history-item ${isFall ? "is-fall" : ""}">
+              <div class="history-left">
+                <span class="history-activity">${escapeHtml(it.activity)}</span>
+                <span class="history-time tabular-value">${fmtTime(it.timestamp)}</span>
+              </div>
+              <div class="history-right">
+                <span class="tabular-value label-sm">${Math.round((Number(it.confidence) || 0) * 100)}%</span>
+                <span class="mode-tag live">LIVE</span>
+              </div>
+            </li>`;
+        })
+        .join("")
+    : '<li class="history-empty">No ESP32 predictions recorded yet.</li>';
 }
 
-/* ==================== 4. API Controls ==================== */
 async function refreshHistory() {
   if (document.hidden) return;
   try {
@@ -149,7 +107,7 @@ async function refreshPorts() {
     if (!res.ok) return;
     const select = $("port-select");
     const prev = select.value;
-    select.innerHTML = '<option value="">Auto-detect serial port</option>';
+    select.innerHTML = '<option value="">Auto-detect ESP32 port</option>';
     ((await res.json()).ports || []).forEach((p) => {
       const opt = document.createElement("option");
       opt.value = p.device;
@@ -160,44 +118,58 @@ async function refreshPorts() {
   } catch (_) {}
 }
 
-async function switchMode(mode) {
+async function connectEsp32() {
   const port = $("port-select").value || null;
-  $("control-feedback").textContent = `Switching to ${mode}...`;
+  $("control-feedback").textContent = "Connecting to ESP32...";
   try {
-    const res = await fetch("/api/mode", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, port }),
+    const res = await fetch("/api/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ port }),
     });
     const data = await res.json();
-    if (!res.ok) { $("control-feedback").textContent = data.detail || "Mode switch failed."; return; }
+    if (!res.ok) {
+      $("control-feedback").textContent = data.detail || "Could not connect to ESP32.";
+      return;
+    }
     updateStatus(data);
-    $("control-feedback").textContent = mode === "DEMO" ? "Running in DEMO MODE (simulated)." : (data.hardware_connected ? `Connected on ${data.port}.` : (data.last_error || "Waiting for ESP32..."));
-  } catch (_) { $("control-feedback").textContent = "Backend request failed."; }
+    $("control-feedback").textContent = data.hardware_connected
+      ? `Connected to ESP32 on ${data.port}. Reading 50 Hz stream...`
+      : (data.last_error || "Waiting for ESP32...");
+  } catch (_) {
+    $("control-feedback").textContent = "Backend request failed.";
+  }
 }
 
-async function setScenario(scenario) {
+async function disconnectEsp32() {
   try {
-    const res = await fetch("/api/demo/scenario", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario }),
-    });
+    const res = await fetch("/api/disconnect", { method: "POST" });
     if (res.ok) {
-      $("control-feedback").textContent = `Demo scenario: ${scenario} (buffering 128 samples...)`;
-      document.querySelectorAll("[data-scenario]").forEach((b) => b.classList.toggle("active", b.dataset.scenario === scenario));
+      updateStatus(await res.json());
+      updateCounters({ ax: 0, ay: 0, az: 0, gx: 0, gy: 0, gz: 0, acc_mag: 0, gyro_mag: 0, samples_received: 0 });
+      $("control-feedback").textContent = "ESP32 disconnected.";
     }
   } catch (_) {}
 }
 
-/* ==================== 5. WebSocket & Polling ==================== */
 function startPolling() {
   if (pollTimer) return;
   pollTimer = setInterval(async () => {
     if (document.hidden) return;
     try {
-      const [s, r, p] = await Promise.all([fetch("/api/status"), fetch("/api/current-reading"), fetch("/api/prediction")]);
+      const [s, r, p] = await Promise.all([
+        fetch("/api/status"),
+        fetch("/api/current-reading"),
+        fetch("/api/prediction"),
+      ]);
       if (s.ok) updateStatus(await s.json());
-      if (r.ok) updateReading(await r.json());
+      if (r.ok) updateCounters(await r.json());
       if (p.ok) updatePrediction(await p.json());
       refreshHistory();
-    } catch (_) { $("sys-backend").textContent = "Disconnected"; }
+    } catch (_) {
+      $("sys-backend").textContent = "Disconnected";
+      $("sys-backend-pill").textContent = "Offline";
+    }
   }, 1000);
 }
 
@@ -207,12 +179,16 @@ function connectWebSocket() {
     const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
     ws.onopen = () => {
       $("sys-backend").textContent = "Connected (WebSocket Live)";
-      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      $("sys-backend-pill").textContent = "Live";
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
     };
     ws.onmessage = (evt) => {
       const msg = JSON.parse(evt.data);
       if (msg.type === "telemetry") {
-        updateReading(msg.reading);
+        updateCounters(msg.reading);
         updatePrediction(msg.prediction);
         updateStatus(msg.status);
         if (msg.history_updated) refreshHistory();
@@ -220,30 +196,28 @@ function connectWebSocket() {
     };
     ws.onclose = () => {
       $("sys-backend").textContent = "Reconnecting (HTTP Polling)";
+      $("sys-backend-pill").textContent = "Polling";
       startPolling();
       setTimeout(connectWebSocket, 3000);
     };
-  } catch (_) { startPolling(); }
+  } catch (_) {
+    startPolling();
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  initChart();
   refreshPorts();
   refreshHistory();
   connectWebSocket();
 
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { syncChart(); refreshHistory(); } });
-  document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => {
-    activeSeries = btn.dataset.series;
-    document.querySelectorAll(".tab-btn").forEach((b) => { b.classList.toggle("active", b === btn); b.setAttribute("aria-selected", String(b === btn)); });
-    syncChart();
-  }));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshHistory();
+  });
   $("refresh-ports-btn").addEventListener("click", refreshPorts);
-  $("btn-mode-demo").addEventListener("click", () => switchMode("DEMO"));
-  $("btn-mode-live").addEventListener("click", () => switchMode("LIVE"));
+  $("btn-connect").addEventListener("click", connectEsp32);
+  $("btn-disconnect").addEventListener("click", disconnectEsp32);
   $("acknowledge-btn").addEventListener("click", async () => {
     const res = await fetch("/api/fall/acknowledge", { method: "POST" });
     if (res.ok) updatePrediction(await res.json());
   });
-  document.querySelectorAll("[data-scenario]").forEach((btn) => btn.addEventListener("click", () => setScenario(btn.dataset.scenario)));
 });

@@ -1,4 +1,4 @@
-"""Loads the saved ML models, buffers 128 sensor frames, and runs predictions."""
+"""Loads saved final ML models, buffers 128 ESP32 readings, and predicts activity/falls."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ FALL_COOLDOWN_SECONDS = 10.0
 
 
 class PredictionEngine:
-    """Sliding-window AI predictor for daily activities and fall detection."""
+    """Sliding-window AI predictor connected directly to models/*.pkl."""
 
     def __init__(
         self,
@@ -40,7 +40,6 @@ class PredictionEngine:
         self._lock = threading.Lock()
         self._models_loaded = False
 
-        # Rolling window storing the latest 128 readings (~2.56 seconds at 50 Hz)
         self.buffer: deque[list[float]] = deque(maxlen=WINDOW_SIZE)
         self.samples_since_predict: int = 0
 
@@ -54,14 +53,22 @@ class PredictionEngine:
         self.fall_threshold: float = 0.5
         self.fall_model_name: str = "Biomechanical 3-Phase Detector"
         self.fall_model_type: str = "biomechanical"
+        self.model_summary: dict[str, Any] = {}
 
         self.last_fall_alert_ts: float = -1e9
         self.dismissed_until_ts: float = -1e9
         self.active_fall_alert: bool = False
-        self.latest_prediction: dict[str, Any] = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "activity": "Initializing",
-            "raw_activity": "Initializing",
+        self.latest_prediction: dict[str, Any] = self._initial_prediction()
+
+        if auto_load:
+            self.load_models()
+
+    @staticmethod
+    def _initial_prediction() -> dict[str, Any]:
+        return {
+            "timestamp": None,
+            "activity": "Waiting for ESP32",
+            "raw_activity": "Waiting for ESP32",
             "confidence": 0.0,
             "fall_detected": False,
             "fall_status": "Normal",
@@ -70,15 +77,10 @@ class PredictionEngine:
             "active_fall_alert": False,
             "buffer_fill": 0,
             "window_size": WINDOW_SIZE,
-            "simulated": True,
-            "mode": "DEMO",
         }
 
-        if auto_load:
-            self.load_models()
-
     def load_models(self) -> None:
-        """Load the trained .pkl models and scalers from ./models/."""
+        """Load the saved final .pkl models, scalers, and model_summary.json."""
         with self._lock:
             act_path = self.models_dir / "activity_model.pkl"
             scaler_path = self.models_dir / "scaler.pkl"
@@ -111,12 +113,20 @@ class PredictionEngine:
                     except (OSError, json.JSONDecodeError, ValueError):
                         pass
 
+            summary_path = self.models_dir / "model_summary.json"
+            if summary_path.exists():
+                try:
+                    self.model_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    self.model_summary = {}
+
             self._models_loaded = True
 
     def reset_buffer(self) -> None:
         with self._lock:
             self.buffer.clear()
             self.samples_since_predict = 0
+            self.latest_prediction = self._initial_prediction()
 
     def acknowledge_fall(self, now_ts: float | None = None) -> dict[str, Any]:
         """Dismiss the active fall banner and prevent duplicate alerts for the same fall."""
@@ -132,18 +142,15 @@ class PredictionEngine:
         self,
         sample: list[float] | np.ndarray,
         *,
-        mode: str = "DEMO",
         now_ts: float | None = None,
     ) -> dict[str, Any] | None:
-        """Add one sample; predict every 25 samples once 128 samples are buffered."""
+        """Add one ESP32 reading; predict every 25 samples once 128 samples are buffered."""
         vals = [float(v) for v in sample[:6]]
         with self._lock:
             self.buffer.append(vals)
             self.samples_since_predict += 1
             buf_len = len(self.buffer)
             self.latest_prediction["buffer_fill"] = buf_len
-            self.latest_prediction["mode"] = mode
-            self.latest_prediction["simulated"] = mode == "DEMO"
 
             if buf_len < WINDOW_SIZE or self.samples_since_predict < LIVE_PREDICT_STRIDE:
                 return None
@@ -151,23 +158,21 @@ class PredictionEngine:
             self.samples_since_predict = 0
             window = np.asarray(self.buffer, dtype=np.float64)
 
-        return self.predict_window(window, mode=mode, now_ts=now_ts)
+        return self.predict_window(window, now_ts=now_ts)
 
     def predict_window(
         self,
         window: np.ndarray,
         *,
-        mode: str = "DEMO",
         now_ts: float | None = None,
     ) -> dict[str, Any]:
-        """Run activity + fall models on a (128, 6) window and apply 10s debouncing."""
+        """Run saved activity + fall models on a (128, 6) window with 10s debouncing."""
         if not self._models_loaded:
             self.load_models()
 
         ts = float(now_ts if now_ts is not None else time.monotonic())
         feats = extract_features(window).reshape(1, -1)
 
-        # Step 1: Activity prediction
         raw_activity, confidence = "Unknown", 0.0
         if self.activity_model is not None and self.activity_scaler is not None:
             scaled = self.activity_scaler.transform(feats)
@@ -176,7 +181,6 @@ class PredictionEngine:
             confidence = float(probs[idx])
             raw_activity = self.activity_labels[idx] if idx < len(self.activity_labels) else str(idx)
 
-        # Step 2: Fall prediction (ML model if loaded, otherwise biomechanical fallback)
         bio = compute_biomechanical_fall_score(window)
         if self.fall_model is not None and self.fall_scaler is not None:
             fall_scaled = self.fall_scaler.transform(feats)
@@ -186,7 +190,6 @@ class PredictionEngine:
             fall_prob = float(bio["fall_probability"])
             fall_detected = bool(bio["fall_detected"])
 
-        # Step 3: Debounce repeated alerts for the same fall event
         with self._lock:
             is_new_alert = False
             is_dismissed = ts < self.dismissed_until_ts
@@ -212,8 +215,6 @@ class PredictionEngine:
                 "buffer_fill": len(self.buffer),
                 "window_size": WINDOW_SIZE,
                 "sampling_rate": SAMPLING_RATE,
-                "mode": mode,
-                "simulated": mode == "DEMO",
             }
             self.latest_prediction = dict(result)
             return result
@@ -234,3 +235,9 @@ class PredictionEngine:
                 "sampling_rate": SAMPLING_RATE,
                 "buffer_fill": len(self.buffer),
             }
+
+    def get_model_summary(self) -> dict[str, Any]:
+        if not self._models_loaded:
+            self.load_models()
+        with self._lock:
+            return dict(self.model_summary)
