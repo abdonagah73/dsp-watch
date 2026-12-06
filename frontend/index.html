@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guardian — AI Fall Detection &amp; Activity Monitoring</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+  <script src="/static/script.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. Header -->
+    <header class="top-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M8.5 12.5l2.2 2.2 4.8-4.8"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Guardian</h1>
+          <p class="brand-subtitle">AI Fall Detection &amp; Activity Monitoring</p>
+        </div>
+      </div>
+
+      <div class="header-status-group">
+        <span id="mode-pill" class="pill pill-demo" aria-live="polite">
+          DEMO MODE (Simulated)
+        </span>
+        <div class="hw-indicator" id="hw-indicator">
+          <span class="status-dot dot-warning" id="hw-dot" aria-hidden="true"></span>
+          <span id="hw-status-text">Simulated Input</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-grid">
+      <!-- 2. Current Activity -->
+      <section class="card card-activity" aria-labelledby="heading-activity">
+        <div class="card-header">
+          <h2 id="heading-activity" class="card-title">Current Activity</h2>
+          <span id="activity-mode-note" class="badge-subtle">Simulated</span>
+        </div>
+        <div class="activity-body">
+          <div class="activity-main">
+            <span id="current-activity" class="activity-name" aria-live="polite">Initializing...</span>
+            <span id="activity-timestamp" class="muted-meta">Waiting for 128-sample window...</span>
+          </div>
+          <div class="confidence-block">
+            <div class="confidence-row">
+              <span class="label-sm">Model Confidence</span>
+              <span id="activity-confidence" class="tabular-value">--%</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="confidence-track">
+              <div class="progress-fill" id="confidence-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Fall Detection Status -->
+      <section class="card card-fall" id="fall-card" aria-labelledby="heading-fall">
+        <div class="card-header">
+          <h2 id="heading-fall" class="card-title">Fall Detection Status</h2>
+          <span id="fall-prob-pill" class="badge-subtle tabular-value">Risk: 0.0%</span>
+        </div>
+        <div class="fall-body" id="fall-alert-region" role="status" aria-live="polite">
+          <div class="fall-status-row">
+            <div class="fall-icon-wrap status-normal" id="fall-icon-wrap" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M9 12l2 2 4-4"/>
+              </svg>
+            </div>
+            <div>
+              <div id="fall-status-label" class="fall-status-title">Normal</div>
+              <p id="fall-status-desc" class="muted-meta">
+                No fall signature detected in the current motion window.
+              </p>
+            </div>
+          </div>
+          <div class="fall-actions">
+            <span id="fall-debounce-note" class="muted-meta">Single-alert debounce active (10s cooldown)</span>
+            <button type="button" id="acknowledge-btn" class="btn btn-danger-outline hidden">
+              Acknowledge Alert
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Sensor Readings -->
+      <section class="card card-sensors span-2" aria-labelledby="heading-sensors">
+        <div class="card-header">
+          <div>
+            <h2 id="heading-sensors" class="card-title">MPU6050 Sensor Readings</h2>
+            <p class="muted-meta">6-axis motion stream at 50 Hz (Accelerometer in g, Gyroscope in rad/s)</p>
+          </div>
+          <div class="tab-group" role="tablist" aria-label="Sensor chart series">
+            <button type="button" class="tab-btn active" data-series="accel" role="tab" aria-selected="true">Accelerometer</button>
+            <button type="button" class="tab-btn" data-series="gyro" role="tab" aria-selected="false">Gyroscope</button>
+          </div>
+        </div>
+
+        <div class="sensor-cards-grid">
+          <div class="sensor-tile">
+            <span class="sensor-axis">Accel X</span>
+            <span id="val-ax" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">g</span>
+          </div>
+          <div class="sensor-tile">
+            <span class="sensor-axis">Accel Y</span>
+            <span id="val-ay" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">g</span>
+          </div>
+          <div class="sensor-tile">
+            <span class="sensor-axis">Accel Z</span>
+            <span id="val-az" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">g</span>
+          </div>
+          <div class="sensor-tile">
+            <span class="sensor-axis">Gyro X</span>
+            <span id="val-gx" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">rad/s</span>
+          </div>
+          <div class="sensor-tile">
+            <span class="sensor-axis">Gyro Y</span>
+            <span id="val-gy" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">rad/s</span>
+          </div>
+          <div class="sensor-tile">
+            <span class="sensor-axis">Gyro Z</span>
+            <span id="val-gz" class="sensor-val tabular-value">0.000</span>
+            <span class="sensor-unit">rad/s</span>
+          </div>
+        </div>
+
+        <div class="chart-wrapper">
+          <canvas id="sensor-chart" aria-label="Live sensor waveform chart"></canvas>
+          <p id="chart-fallback" class="muted-meta hidden">Chart preview unavailable offline; numeric readings remain live.</p>
+        </div>
+      </section>
+
+      <!-- 5. Activity History -->
+      <section class="card card-history" aria-labelledby="heading-history">
+        <div class="card-header">
+          <h2 id="heading-history" class="card-title">Activity History</h2>
+          <span id="history-count" class="badge-subtle tabular-value">0 events</span>
+        </div>
+        <div class="history-list-wrap">
+          <ul id="history-list" class="history-list">
+            <li class="history-empty">Waiting for first prediction...</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 6. System Information & Controls -->
+      <section class="card card-system" aria-labelledby="heading-system">
+        <div class="card-header">
+          <h2 id="heading-system" class="card-title">System Information</h2>
+          <span id="buffer-pill" class="badge-subtle tabular-value">Window: 0/128</span>
+        </div>
+
+        <dl class="sys-info-list">
+          <div class="sys-row">
+            <dt>Activity Model</dt>
+            <dd id="sys-activity-model">Loading...</dd>
+          </div>
+          <div class="sys-row">
+            <dt>Fall Detector</dt>
+            <dd id="sys-fall-model">Loading...</dd>
+          </div>
+          <div class="sys-row">
+            <dt>Hardware Connection</dt>
+            <dd id="sys-hardware">Disconnected (Demo Mode)</dd>
+          </div>
+          <div class="sys-row">
+            <dt>Backend Stream</dt>
+            <dd id="sys-backend">Connecting...</dd>
+          </div>
+          <div class="sys-row">
+            <dt>Operating Mode</dt>
+            <dd id="sys-mode">DEMO (Simulated)</dd>
+          </div>
+        </dl>
+
+        <div class="controls-divider"></div>
+
+        <div class="control-block">
+          <label class="label-sm" for="port-select">ESP32 Serial Port &amp; Mode</label>
+          <div class="control-row">
+            <select id="port-select" class="input-select" aria-label="Serial COM port">
+              <option value="">Auto-detect / No device</option>
+            </select>
+            <button type="button" id="refresh-ports-btn" class="btn btn-secondary">Refresh</button>
+          </div>
+          <div class="control-row mode-buttons">
+            <button type="button" id="btn-mode-demo" class="btn btn-primary">Use DEMO Mode</button>
+            <button type="button" id="btn-mode-live" class="btn btn-secondary">Connect LIVE Hardware</button>
+          </div>
+          <p id="control-feedback" class="muted-meta" aria-live="polite"></p>
+        </div>
+
+        <div id="demo-controls" class="demo-panel">
+          <div class="demo-panel-header">
+            <span class="label-sm">Demo Simulation Controls (Simulated Data Only)</span>
+          </div>
+          <div class="demo-btn-grid">
+            <button type="button" class="btn btn-chip active" data-scenario="auto">Auto Cycle</button>
+            <button type="button" class="btn btn-chip" data-scenario="walking">Walking</button>
+            <button type="button" class="btn btn-chip" data-scenario="standing">Standing</button>
+            <button type="button" class="btn btn-chip" data-scenario="sitting">Sitting</button>
+            <button type="button" class="btn btn-chip" data-scenario="laying">Laying</button>
+            <button type="button" class="btn btn-danger-chip" data-scenario="fall">Trigger Simulated Fall</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

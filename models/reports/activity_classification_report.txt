@@ -1,0 +1,22 @@
+Best Model: SVM (RBF)
+
+                    precision    recall  f1-score   support
+
+           Walking     0.8818    0.9476    0.9135       496
+  Walking Upstairs     0.9178    0.8769    0.8969       471
+Walking Downstairs     0.9679    0.9333    0.9503       420
+           Sitting     0.8934    0.8534    0.8729       491
+          Standing     0.8698    0.9041    0.8866       532
+            Laying     1.0000    1.0000    1.0000       537
+
+          accuracy                         0.9203      2947
+         macro avg     0.9218    0.9192    0.9200      2947
+      weighted avg     0.9211    0.9203    0.9202      2947
+
+Confusion Matrix:
+[[470  19   7   0   0   0]
+ [ 53 413   5   0   0   0]
+ [ 10  18 392   0   0   0]
+ [  0   0   0 419  72   0]
+ [  0   0   1  50 481   0]
+ [  0   0   0   0   0 537]]

@@ -1,0 +1,120 @@
+{
+  "dataset": "SisFall Raw Dataset (ADXL345 + ITG3200 converted to g and rad/s, downsampled 200Hz->50Hz)",
+  "train_windows": 15695,
+  "test_windows": 5421,
+  "train_subjects": [
+    "SA02",
+    "SA03",
+    "SA04",
+    "SA05",
+    "SA06",
+    "SA07",
+    "SA08",
+    "SA11",
+    "SA12",
+    "SA14",
+    "SA15",
+    "SA17",
+    "SA19",
+    "SA20",
+    "SA21",
+    "SA22",
+    "SA23",
+    "SE01",
+    "SE03",
+    "SE04",
+    "SE06",
+    "SE07",
+    "SE08",
+    "SE09",
+    "SE10",
+    "SE11",
+    "SE13",
+    "SE14"
+  ],
+  "test_subjects": [
+    "SA01",
+    "SA09",
+    "SA10",
+    "SA13",
+    "SA16",
+    "SA18",
+    "SE02",
+    "SE05",
+    "SE12",
+    "SE15"
+  ],
+  "selected_model": "XGBoost",
+  "fall_threshold": 0.5,
+  "comparison": [
+    {
+      "model": "Random Forest",
+      "accuracy": 0.9989,
+      "fall_precision": 1.0,
+      "fall_recall": 0.9956,
+      "fall_f1": 0.9978,
+      "true_positives": 1344,
+      "false_negatives": 6,
+      "false_positives": 0,
+      "true_negatives": 4071
+    },
+    {
+      "model": "Decision Tree",
+      "accuracy": 0.9924,
+      "fall_precision": 0.9802,
+      "fall_recall": 0.9896,
+      "fall_f1": 0.9849,
+      "true_positives": 1336,
+      "false_negatives": 14,
+      "false_positives": 27,
+      "true_negatives": 4044
+    },
+    {
+      "model": "SVM (RBF)",
+      "accuracy": 0.9982,
+      "fall_precision": 1.0,
+      "fall_recall": 0.9926,
+      "fall_f1": 0.9963,
+      "true_positives": 1340,
+      "false_negatives": 10,
+      "false_positives": 0,
+      "true_negatives": 4071
+    },
+    {
+      "model": "KNN (k=7)",
+      "accuracy": 0.9987,
+      "fall_precision": 0.9993,
+      "fall_recall": 0.9956,
+      "fall_f1": 0.9974,
+      "true_positives": 1344,
+      "false_negatives": 6,
+      "false_positives": 1,
+      "true_negatives": 4070
+    },
+    {
+      "model": "XGBoost",
+      "accuracy": 0.9993,
+      "fall_precision": 1.0,
+      "fall_recall": 0.997,
+      "fall_f1": 0.9985,
+      "true_positives": 1346,
+      "false_negatives": 4,
+      "false_positives": 0,
+      "true_negatives": 4071
+    }
+  ],
+  "confusion_matrix": [
+    [
+      4071,
+      0
+    ],
+    [
+      4,
+      1346
+    ]
+  ],
+  "labels": [
+    "Non-Fall",
+    "Fall"
+  ]
+}
