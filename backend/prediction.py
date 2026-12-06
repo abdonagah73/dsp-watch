@@ -1,4 +1,4 @@
-"""Inference engine for Guardian Activity Recognition and Fall Detection."""
+"""Loads the saved ML models, buffers 128 sensor frames, and runs predictions."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import Any
 import joblib
 import numpy as np
 
-from backend.config import FALL_COOLDOWN_SECONDS, MODELS_DIR
 from backend.preprocessing import (
     ACTIVITY_LABELS,
     LIVE_PREDICT_STRIDE,
@@ -23,9 +22,12 @@ from backend.preprocessing import (
     extract_features,
 )
 
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+FALL_COOLDOWN_SECONDS = 10.0
+
 
 class PredictionEngine:
-    """Thread-safe sliding-window predictor with fall alert debouncing."""
+    """Sliding-window AI predictor for daily activities and fall detection."""
 
     def __init__(
         self,
@@ -34,23 +36,22 @@ class PredictionEngine:
         auto_load: bool = True,
     ) -> None:
         self.models_dir = Path(models_dir)
-        self.reports_dir = self.models_dir / "reports"
         self.fall_cooldown_seconds = float(fall_cooldown_seconds)
         self._lock = threading.Lock()
         self._models_loaded = False
 
+        # Rolling window storing the latest 128 readings (~2.56 seconds at 50 Hz)
         self.buffer: deque[list[float]] = deque(maxlen=WINDOW_SIZE)
         self.samples_since_predict: int = 0
 
         self.activity_model: Any = None
         self.activity_scaler: Any = None
-        self.preprocessing_meta: dict[str, Any] = {}
         self.activity_labels: list[str] = list(ACTIVITY_LABELS)
+        self.activity_model_name: str = "Not Loaded"
 
         self.fall_model: Any = None
         self.fall_scaler: Any = None
         self.fall_threshold: float = 0.5
-        self.activity_model_name: str = "Not Loaded"
         self.fall_model_name: str = "Biomechanical 3-Phase Detector"
         self.fall_model_type: str = "biomechanical"
 
@@ -77,7 +78,7 @@ class PredictionEngine:
             self.load_models()
 
     def load_models(self) -> None:
-        """Load saved activity and optional fall models from models_dir."""
+        """Load the trained .pkl models and scalers from ./models/."""
         with self._lock:
             act_path = self.models_dir / "activity_model.pkl"
             scaler_path = self.models_dir / "scaler.pkl"
@@ -87,21 +88,15 @@ class PredictionEngine:
                 self.activity_model = joblib.load(act_path)
                 self.activity_scaler = joblib.load(scaler_path)
                 if prep_path.exists():
-                    self.preprocessing_meta = joblib.load(prep_path)
-                    self.activity_labels = list(
-                        self.preprocessing_meta.get("activity_labels", ACTIVITY_LABELS)
-                    )
-                    self.activity_model_name = str(
-                        self.preprocessing_meta.get(
-                            "best_model_name", type(self.activity_model).__name__
-                        )
-                    )
+                    meta = joblib.load(prep_path)
+                    self.activity_labels = list(meta.get("activity_labels", ACTIVITY_LABELS))
+                    self.activity_model_name = str(meta.get("best_model_name", "SVM (RBF)"))
                 else:
                     self.activity_model_name = type(self.activity_model).__name__
 
             fall_path = self.models_dir / "fall_model.pkl"
             fall_scaler_path = self.models_dir / "fall_scaler.pkl"
-            fall_report_path = self.reports_dir / "fall_comparison.json"
+            fall_report_path = self.models_dir / "reports" / "fall_comparison.json"
 
             if fall_path.exists() and fall_scaler_path.exists():
                 self.fall_model = joblib.load(fall_path)
@@ -111,18 +106,12 @@ class PredictionEngine:
                 if fall_report_path.exists():
                     try:
                         rep = json.loads(fall_report_path.read_text(encoding="utf-8"))
-                        self.fall_model_name = str(
-                            rep.get("selected_model", self.fall_model_name)
-                        )
+                        self.fall_model_name = str(rep.get("selected_model", self.fall_model_name))
                         self.fall_threshold = float(rep.get("fall_threshold", 0.5))
                     except (OSError, json.JSONDecodeError, ValueError):
                         pass
 
             self._models_loaded = True
-
-    def ensure_loaded(self) -> None:
-        if not self._models_loaded:
-            self.load_models()
 
     def reset_buffer(self) -> None:
         with self._lock:
@@ -130,7 +119,7 @@ class PredictionEngine:
             self.samples_since_predict = 0
 
     def acknowledge_fall(self, now_ts: float | None = None) -> dict[str, Any]:
-        """Clear the active fall banner and suppress lingering frames for cooldown."""
+        """Dismiss the active fall banner and prevent duplicate alerts for the same fall."""
         ts = float(now_ts if now_ts is not None else time.monotonic())
         with self._lock:
             self.active_fall_alert = False
@@ -146,7 +135,7 @@ class PredictionEngine:
         mode: str = "DEMO",
         now_ts: float | None = None,
     ) -> dict[str, Any] | None:
-        """Append one 6-axis sample; run inference every LIVE_PREDICT_STRIDE once full."""
+        """Add one sample; predict every 25 samples once 128 samples are buffered."""
         vals = [float(v) for v in sample[:6]]
         with self._lock:
             self.buffer.append(vals)
@@ -171,45 +160,33 @@ class PredictionEngine:
         mode: str = "DEMO",
         now_ts: float | None = None,
     ) -> dict[str, Any]:
-        """Run activity + fall inference on a (128, 6) window and apply fall debouncing."""
-        self.ensure_loaded()
+        """Run activity + fall models on a (128, 6) window and apply 10s debouncing."""
+        if not self._models_loaded:
+            self.load_models()
+
         ts = float(now_ts if now_ts is not None else time.monotonic())
         feats = extract_features(window).reshape(1, -1)
 
-        # 1. Activity prediction
-        raw_activity = "Unknown"
-        confidence = 0.0
+        # Step 1: Activity prediction
+        raw_activity, confidence = "Unknown", 0.0
         if self.activity_model is not None and self.activity_scaler is not None:
             scaled = self.activity_scaler.transform(feats)
-            if hasattr(self.activity_model, "predict_proba"):
-                probs = self.activity_model.predict_proba(scaled)[0]
-                idx = int(np.argmax(probs))
-                confidence = float(probs[idx])
-            else:
-                idx = int(self.activity_model.predict(scaled)[0])
-                confidence = 1.0
-            raw_activity = (
-                self.activity_labels[idx]
-                if 0 <= idx < len(self.activity_labels)
-                else str(idx)
-            )
+            probs = self.activity_model.predict_proba(scaled)[0]
+            idx = int(np.argmax(probs))
+            confidence = float(probs[idx])
+            raw_activity = self.activity_labels[idx] if idx < len(self.activity_labels) else str(idx)
 
-        # 2. Fall detection (SisFall ML model if present, else biomechanical detector)
+        # Step 2: Fall prediction (ML model if loaded, otherwise biomechanical fallback)
         bio = compute_biomechanical_fall_score(window)
         if self.fall_model is not None and self.fall_scaler is not None:
             fall_scaled = self.fall_scaler.transform(feats)
-            if hasattr(self.fall_model, "predict_proba"):
-                fall_prob = float(self.fall_model.predict_proba(fall_scaled)[0][1])
-                fall_detected = bool(fall_prob >= self.fall_threshold)
-            else:
-                pred = int(self.fall_model.predict(fall_scaled)[0])
-                fall_prob = 1.0 if pred == 1 else 0.0
-                fall_detected = bool(pred == 1)
+            fall_prob = float(self.fall_model.predict_proba(fall_scaled)[0][1])
+            fall_detected = bool(fall_prob >= self.fall_threshold)
         else:
             fall_prob = float(bio["fall_probability"])
             fall_detected = bool(bio["fall_detected"])
 
-        # 3. Single-event fall debouncing + acknowledge suppression
+        # Step 3: Debounce repeated alerts for the same fall event
         with self._lock:
             is_new_alert = False
             is_dismissed = ts < self.dismissed_until_ts
@@ -219,15 +196,12 @@ class PredictionEngine:
                     self.last_fall_alert_ts = ts
                     self.active_fall_alert = True
 
-            display_activity = "Falling" if fall_detected else raw_activity
-            display_confidence = fall_prob if fall_detected else confidence
             alert_visible = bool((fall_detected and not is_dismissed) or self.active_fall_alert)
-
-            result: dict[str, Any] = {
+            result = {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-                "activity": display_activity,
+                "activity": "Falling" if fall_detected else raw_activity,
                 "raw_activity": raw_activity,
-                "confidence": round(display_confidence, 4),
+                "confidence": round(fall_prob if fall_detected else confidence, 4),
                 "fall_detected": fall_detected,
                 "fall_status": "Possible Fall Detected" if alert_visible else "Normal",
                 "fall_probability": round(fall_prob, 4),

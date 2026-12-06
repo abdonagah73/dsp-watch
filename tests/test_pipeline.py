@@ -23,7 +23,6 @@ from backend.preprocessing import (
     extract_features,
 )
 from backend.sensor import SensorManager, parse_serial_line
-from backend.simulator import DemoWaveformGenerator
 
 
 def _make_synthetic_fall_window() -> np.ndarray:
@@ -110,16 +109,18 @@ def test_parse_serial_line_cases() -> None:
 
 
 def test_demo_waveform_generator_scenarios() -> None:
-    """DemoWaveformGenerator emits valid finite 6-axis frames across scenarios."""
-    gen = DemoWaveformGenerator(seed=7)
+    """SensorManager DEMO mode emits valid finite 6-axis frames across scenarios."""
+    sensor = SensorManager()
     for sc in ("auto", "walking", "standing", "sitting", "laying", "fall"):
-        gen.set_scenario(sc)
-        sample = gen.next_sample()
-        assert len(sample) == 6
-        assert all(np.isfinite(v) for v in sample)
+        sensor.set_demo_scenario(sc)
+        reading = sensor.read_next_sample()
+        assert reading is not None
+        assert reading["simulated"] is True
+        vals = [reading[k] for k in ("ax", "ay", "az", "gx", "gy", "gz")]
+        assert all(np.isfinite(v) for v in vals)
 
     with pytest.raises(ValueError):
-        gen.set_scenario("invalid_scenario")
+        sensor.set_demo_scenario("invalid_scenario")
 
 
 def test_database_closes_connections_and_wal(tmp_path: Path) -> None:
@@ -234,13 +235,7 @@ def test_fastapi_endpoints_and_websocket(tmp_path: Path) -> None:
         assert r_idx.status_code == 200
         assert "Guardian" in r_idx.text
 
-        for asset in (
-            "/static/style.css",
-            "/static/js/app.js",
-            "/static/js/api.js",
-            "/static/js/chart.js",
-            "/static/js/ui.js",
-        ):
+        for asset in ("/static/style.css", "/static/script.js"):
             r_asset = client.get(asset)
             assert r_asset.status_code == 200
 

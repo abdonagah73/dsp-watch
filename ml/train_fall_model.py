@@ -9,12 +9,18 @@ and selects the best model prioritizing Fall Detection Recall & Fall F1.
 
 from __future__ import annotations
 
+import json
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 import joblib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
+import seaborn as sns
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
@@ -26,6 +32,7 @@ from sklearn.metrics import (
 )
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
@@ -37,7 +44,6 @@ from backend.preprocessing import (  # noqa: E402
     WINDOW_SIZE,
     extract_features,
 )
-from ml.common import build_calibrated_svc, save_training_reports  # noqa: E402
 
 SISFALL_DIR = ROOT_DIR / "datasets" / "SisFall"
 MODELS_DIR = ROOT_DIR / "models"
@@ -196,8 +202,10 @@ def main() -> int:
         "Decision Tree": DecisionTreeClassifier(
             class_weight="balanced", random_state=42
         ),
-        "SVM (RBF)": build_calibrated_svc(
-            5.0, class_weight="balanced", random_state=42
+        "SVM (RBF)": CalibratedClassifierCV(
+            SVC(kernel="rbf", C=5.0, class_weight="balanced", random_state=42),
+            cv=3,
+            ensemble=False,
         ),
         "KNN (k=7)": KNeighborsClassifier(
             n_neighbors=7, weights="distance", n_jobs=-1
@@ -286,17 +294,21 @@ def main() -> int:
         "confusion_matrix": cms[best_name].tolist(),
         "labels": ["Non-Fall", "Fall"],
     }
-    save_training_reports(
-        reports_dir=REPORTS_DIR,
-        prefix="fall",
-        comparison_payload=payload,
-        best_name=best_name,
-        classification_text=reports_text[best_name],
-        cm=cms[best_name],
-        labels=["Non-Fall", "Fall"],
-        cm_title=f"SisFall Fall Detection — {best_name} (Recall={best_row['fall_recall']:.2%})",
-        figsize=(6, 5),
+    (REPORTS_DIR / "fall_comparison.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
     )
+    (REPORTS_DIR / "fall_classification_report.txt").write_text(
+        f"Best Model: {best_name}\n\n{reports_text[best_name]}\nConfusion Matrix:\n{cms[best_name]}\n",
+        encoding="utf-8",
+    )
+    plt.figure(figsize=(6, 5))
+    sns.heatmap(cms[best_name], annot=True, fmt="d", cmap="Blues", xticklabels=["Non-Fall", "Fall"], yticklabels=["Non-Fall", "Fall"])
+    plt.title(f"SisFall Fall Detection — {best_name} (Recall={best_row['fall_recall']:.2%})")
+    plt.xlabel("Predicted Label")
+    plt.ylabel("True Label")
+    plt.tight_layout()
+    plt.savefig(REPORTS_DIR / "fall_confusion_matrix.png", dpi=180)
+    plt.close()
     print("Saved fall_model.pkl, fall_scaler.pkl and reports.")
     return 0
 
