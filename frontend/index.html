@@ -4,81 +4,218 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Guardian AI Fall Detection and Human Activity Recognition monitoring dashboard for live ESP32 and MPU6050 sensors." />
+  <meta name="theme-color" content="#F4F7FA" />
   <title>Guardian — AI Fall Detection &amp; Activity Monitoring</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23527A78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M8.5 12.5l2.2 2.2 4.8-4.8'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230F766E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M8.5 12.5l2.2 2.2 4.8-4.8'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="/static/script.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <div class="app-shell">
-    <!-- 1. Centered Project Title Header -->
-    <header class="top-header">
-      <div class="brand-center">
-        <div class="brand-title-row">
-          <div class="brand-mark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              <path d="M8.5 12.5l2.2 2.2 4.8-4.8"/>
-            </svg>
-          </div>
-          <h1 class="brand-title">Guardian</h1>
+  <!-- Emergency Fall Alert Banner (Revealed only on active fall alert) -->
+  <div id="fall-emergency-banner" class="emergency-banner hidden" role="alert" aria-live="assertive">
+    <div class="emergency-banner-inner">
+      <div class="emergency-banner-left">
+        <span class="emergency-beacon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </span>
+        <div class="emergency-copy">
+          <strong class="emergency-title">Possible Fall Detected</strong>
+          <span id="emergency-banner-meta" class="emergency-meta">High-impact motion signature detected from live ESP32 sensor stream.</span>
         </div>
-        <p class="brand-subtitle">AI Fall Detection &amp; Activity Monitoring</p>
+      </div>
+      <div class="emergency-actions">
+        <button type="button" id="banner-acknowledge-btn" class="btn btn-emergency-ack">
+          Acknowledge Alert
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 1. Clinical Command Bar Header -->
+    <header class="top-header">
+      <div class="brand-cluster">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M8.5 12.5l2.2 2.2 4.8-4.8"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Guardian</h1>
+            <span class="brand-pill">Clinical Telemetry</span>
+          </div>
+          <p class="brand-subtitle">AI Fall Detection &amp; Human Activity Monitoring</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="status-pill hw-indicator" id="hw-indicator" title="ESP32 USB Hardware Status">
+          <span class="status-dot dot-danger" id="hw-dot" aria-hidden="true"></span>
+          <span id="hw-status-text">ESP32 Disconnected</span>
+        </div>
+
+        <span id="sys-backend-pill" class="badge-stream is-connecting" title="Backend telemetry transport">Connecting...</span>
+
+        <button
+          type="button"
+          id="audio-toggle-btn"
+          class="btn-icon-pill"
+          aria-pressed="true"
+          aria-label="Mute fall alert sound"
+          title="Toggle fall alert audio chime"
+        >
+          <svg id="audio-icon-on" class="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="audio-icon-off" class="icon-svg hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+          <span id="audio-toggle-label">Sound On</span>
+        </button>
+
+        <button
+          type="button"
+          id="drawer-toggle-btn"
+          class="btn btn-drawer-trigger"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          aria-controls="hardware-drawer"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"/>
+            <line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/>
+            <line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/>
+            <line x1="9" y1="8" x2="15" y2="8"/>
+            <line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          <span>Hardware &amp; Models</span>
+        </button>
       </div>
     </header>
 
     <main id="main" class="dashboard-grid">
-      <!-- 2. Current Activity -->
-      <section class="card card-activity" aria-labelledby="heading-activity">
+      <!-- 2. Current Activity Hero Card -->
+      <section class="card card-hero card-activity" aria-labelledby="heading-activity">
         <div class="card-header">
-          <h2 id="heading-activity" class="card-title">Current Activity</h2>
+          <div class="card-heading-group">
+            <span class="eyebrow">Real-Time Classification</span>
+            <h2 id="heading-activity" class="card-title">Current Activity</h2>
+          </div>
           <span id="activity-hw-badge" class="badge-subtle">ESP32 Live</span>
         </div>
-        <div class="activity-body">
-          <div class="activity-main">
-            <span id="current-activity" class="activity-name" aria-live="polite">Waiting for ESP32</span>
-            <span id="activity-timestamp" class="muted-meta">Connect ESP32 to begin classification.</span>
+
+        <div class="hero-split">
+          <div class="activity-identity">
+            <div class="activity-icon-frame" id="activity-icon-frame" aria-hidden="true">
+              <!-- Dynamic SVG icon updated by script.js -->
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+              </svg>
+            </div>
+            <div class="activity-main">
+              <span id="current-activity" class="activity-name" aria-live="polite">Waiting for ESP32</span>
+              <span id="activity-timestamp" class="muted-meta">Connect ESP32 to begin classification.</span>
+            </div>
           </div>
-          <div class="confidence-block">
-            <div class="confidence-row">
-              <span class="label-sm">Model Confidence</span>
-              <span id="activity-confidence" class="tabular-value">--%</span>
+
+          <div class="radial-gauge-block" aria-label="Model confidence gauge">
+            <div class="radial-gauge" id="confidence-gauge">
+              <svg viewBox="0 0 96 96" class="gauge-svg" aria-hidden="true">
+                <circle class="gauge-track" cx="48" cy="48" r="40" />
+                <circle class="gauge-arc gauge-arc-primary" id="confidence-arc" cx="48" cy="48" r="40" stroke-dasharray="251.33" stroke-dashoffset="251.33" />
+              </svg>
+              <div class="gauge-center">
+                <span id="activity-confidence" class="gauge-value tabular-value">--%</span>
+                <span class="gauge-caption">Confidence</span>
+              </div>
             </div>
-            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Activity recognition confidence" id="confidence-track">
-              <div class="progress-fill" id="confidence-fill" style="width: 0%;"></div>
-            </div>
+          </div>
+        </div>
+
+        <div class="confidence-bar-wrap">
+          <div class="confidence-row">
+            <span class="label-sm">Classification Certainty</span>
+            <span id="confidence-tier-label" class="tier-pill">Awaiting stream</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Activity recognition confidence" id="confidence-track">
+            <div class="progress-fill" id="confidence-fill" style="width: 0%;"></div>
           </div>
         </div>
       </section>
 
-      <!-- 3. Fall Detection Status -->
-      <section class="card card-fall" id="fall-card" aria-labelledby="heading-fall">
+      <!-- 3. Fall Detection Status Hero Card -->
+      <section class="card card-hero card-fall" id="fall-card" aria-labelledby="heading-fall">
         <div class="card-header">
-          <h2 id="heading-fall" class="card-title">Fall Detection Status</h2>
+          <div class="card-heading-group">
+            <span class="eyebrow">Safety Guardian</span>
+            <h2 id="heading-fall" class="card-title">Fall Detection Status</h2>
+          </div>
           <span id="fall-prob-pill" class="badge-subtle tabular-value">Risk: 0.0%</span>
         </div>
+
         <div class="fall-body" id="fall-alert-region" role="status" aria-live="polite">
-          <div class="fall-status-row">
-            <div class="fall-icon-wrap status-normal" id="fall-icon-wrap" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="M9 12l2 2 4-4"/>
-              </svg>
+          <div class="hero-split">
+            <div class="fall-status-row">
+              <div class="fall-icon-wrap status-normal" id="fall-icon-wrap" aria-hidden="true">
+                <svg id="fall-icon-safe" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <path d="M9 12l2 2 4-4"/>
+                </svg>
+                <svg id="fall-icon-alert" class="hidden" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                  <line x1="12" y1="9" x2="12" y2="13"/>
+                  <line x1="12" y1="17" x2="12.01" y2="17"/>
+                </svg>
+              </div>
+              <div class="fall-copy">
+                <div id="fall-status-label" class="fall-status-title">Normal</div>
+                <p id="fall-status-desc" class="muted-meta">
+                  No fall signature detected in the current motion window.
+                </p>
+              </div>
             </div>
-            <div>
-              <div id="fall-status-label" class="fall-status-title">Normal</div>
-              <p id="fall-status-desc" class="muted-meta">
-                No fall signature detected in the current motion window.
-              </p>
+
+            <div class="radial-gauge-block" aria-label="Fall risk probability gauge">
+              <div class="radial-gauge" id="risk-gauge">
+                <svg viewBox="0 0 96 96" class="gauge-svg" aria-hidden="true">
+                  <circle class="gauge-track" cx="48" cy="48" r="40" />
+                  <circle class="gauge-arc gauge-arc-safe" id="risk-arc" cx="48" cy="48" r="40" stroke-dasharray="251.33" stroke-dashoffset="251.33" />
+                </svg>
+                <div class="gauge-center">
+                  <span id="risk-gauge-value" class="gauge-value tabular-value">0.0%</span>
+                  <span class="gauge-caption">Fall Risk</span>
+                </div>
+              </div>
             </div>
           </div>
+
           <div class="fall-actions">
-            <span id="fall-debounce-note" class="muted-meta">Single-alert debounce active (10s cooldown)</span>
+            <span id="fall-debounce-note" class="debounce-chip">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+              <span>Single-alert debounce active (10s cooldown)</span>
+            </span>
             <button type="button" id="acknowledge-btn" class="btn btn-danger-outline hidden">
               Acknowledge Alert
             </button>
@@ -86,92 +223,280 @@
         </div>
       </section>
 
-      <!-- 4. Live ESP32 Sensor Counters (No Chart / No Simulation) -->
-      <section class="card card-sensors span-2" aria-labelledby="heading-sensors">
-        <div class="card-header">
-          <div>
-            <h2 id="heading-sensors" class="card-title">ESP32 Live Sensor Counters</h2>
-            <p class="muted-meta">Direct MPU6050 readings over USB Serial @ 50 Hz</p>
+      <!-- 4. Live ESP32 Sensor Telemetry & Real-Time Waveform -->
+      <section class="card card-sensors" aria-labelledby="heading-sensors">
+        <div class="card-header card-header-wrap">
+          <div class="card-heading-group">
+            <span class="eyebrow">MPU6050 IMU &bull; USB Serial @ 50 Hz</span>
+            <h2 id="heading-sensors" class="card-title">Live Sensor Telemetry &amp; Waveform</h2>
           </div>
-          <div class="hw-indicator" id="hw-indicator">
-            <span class="status-dot dot-danger" id="hw-dot" aria-hidden="true"></span>
-            <span id="hw-status-text">ESP32 Disconnected</span>
+
+          <div class="segmented-control" role="tablist" aria-label="Waveform sensor channel">
+            <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-wave-mode="accel">
+              Accel (g)
+            </button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-wave-mode="gyro">
+              Gyro (rad/s)
+            </button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-wave-mode="mag">
+              Magnitude
+            </button>
           </div>
         </div>
 
-        <div class="sensor-cards-grid">
-          <div class="sensor-tile">
-            <span class="sensor-axis">Accel X</span>
-            <span id="val-ax" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">g</span>
+        <!-- Live Hardware Waveform Canvas (Zero Simulation) -->
+        <div class="waveform-shell">
+          <div class="waveform-toolbar">
+            <div class="waveform-legend" id="waveform-legend" aria-label="Chart series legend">
+              <span class="legend-item"><span class="legend-dot dot-x"></span>X-Axis</span>
+              <span class="legend-item"><span class="legend-dot dot-y"></span>Y-Axis</span>
+              <span class="legend-item"><span class="legend-dot dot-z"></span>Z-Axis</span>
+            </div>
+            <span id="waveform-range-label" class="mono-meta tabular-value">Window: 128 live samples</span>
           </div>
-          <div class="sensor-tile">
-            <span class="sensor-axis">Accel Y</span>
-            <span id="val-ay" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">g</span>
-          </div>
-          <div class="sensor-tile">
-            <span class="sensor-axis">Accel Z</span>
-            <span id="val-az" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">g</span>
-          </div>
-          <div class="sensor-tile">
-            <span class="sensor-axis">Gyro X</span>
-            <span id="val-gx" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">rad/s</span>
-          </div>
-          <div class="sensor-tile">
-            <span class="sensor-axis">Gyro Y</span>
-            <span id="val-gy" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">rad/s</span>
-          </div>
-          <div class="sensor-tile">
-            <span class="sensor-axis">Gyro Z</span>
-            <span id="val-gz" class="sensor-val tabular-value">0.000</span>
-            <span class="sensor-unit">rad/s</span>
+
+          <div class="waveform-canvas-wrap">
+            <canvas id="sensor-waveform" aria-label="Live MPU6050 sensor waveform chart"></canvas>
+            <div id="waveform-empty" class="waveform-empty">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+              </svg>
+              <span>Waiting for live ESP32 hardware readings (no simulated signal)</span>
+            </div>
           </div>
         </div>
 
+        <!-- Accelerometer & Gyroscope 6-Axis Readouts -->
+        <div class="sensor-groups">
+          <div class="sensor-group">
+            <div class="sensor-group-header">
+              <span class="sensor-group-title">Accelerometer</span>
+              <span class="sensor-group-unit">g-force</span>
+            </div>
+            <div class="sensor-cards-grid">
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-x"></span>Accel X</span>
+                  <span class="sensor-unit">g</span>
+                </div>
+                <span id="val-ax" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-ax" class="axis-bar-fill fill-x"></div>
+                </div>
+              </div>
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-y"></span>Accel Y</span>
+                  <span class="sensor-unit">g</span>
+                </div>
+                <span id="val-ay" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-ay" class="axis-bar-fill fill-y"></div>
+                </div>
+              </div>
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-z"></span>Accel Z</span>
+                  <span class="sensor-unit">g</span>
+                </div>
+                <span id="val-az" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-az" class="axis-bar-fill fill-z"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sensor-group">
+            <div class="sensor-group-header">
+              <span class="sensor-group-title">Gyroscope</span>
+              <span class="sensor-group-unit">rad/s</span>
+            </div>
+            <div class="sensor-cards-grid">
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-x"></span>Gyro X</span>
+                  <span class="sensor-unit">rad/s</span>
+                </div>
+                <span id="val-gx" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-gx" class="axis-bar-fill fill-x"></div>
+                </div>
+              </div>
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-y"></span>Gyro Y</span>
+                  <span class="sensor-unit">rad/s</span>
+                </div>
+                <span id="val-gy" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-gy" class="axis-bar-fill fill-y"></div>
+                </div>
+              </div>
+              <div class="sensor-tile">
+                <div class="sensor-tile-top">
+                  <span class="sensor-axis"><span class="axis-dot dot-z"></span>Gyro Z</span>
+                  <span class="sensor-unit">rad/s</span>
+                </div>
+                <span id="val-gz" class="sensor-val tabular-value">0.000</span>
+                <div class="axis-bar-track" aria-hidden="true">
+                  <div class="axis-bar-center"></div>
+                  <div id="bar-gz" class="axis-bar-fill fill-z"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Computed Telemetry KPIs + Radial Window Buffer -->
         <div class="counters-summary-grid">
           <div class="counter-box">
-            <span class="sensor-axis">Total Acceleration</span>
+            <span class="counter-label">Total Acceleration</span>
             <span id="val-acc-mag" class="counter-val tabular-value">0.000 <small>g</small></span>
           </div>
           <div class="counter-box">
-            <span class="sensor-axis">Total Rotation</span>
+            <span class="counter-label">Total Rotation</span>
             <span id="val-gyro-mag" class="counter-val tabular-value">0.000 <small>rad/s</small></span>
           </div>
           <div class="counter-box">
-            <span class="sensor-axis">Samples Received</span>
+            <span class="counter-label">Samples Received</span>
             <span id="val-samples-count" class="counter-val tabular-value">0</span>
           </div>
-          <div class="counter-box">
-            <span class="sensor-axis">Window Buffer</span>
-            <span id="val-buffer-count" class="counter-val tabular-value">0 / 128</span>
+          <div class="counter-box counter-box-buffer">
+            <div class="buffer-copy">
+              <span class="counter-label">Window Buffer</span>
+              <span id="val-buffer-count" class="counter-val tabular-value">0 / 128</span>
+            </div>
+            <div class="mini-radial" aria-hidden="true">
+              <svg viewBox="0 0 40 40" class="mini-gauge-svg">
+                <circle class="mini-gauge-track" cx="20" cy="20" r="16" />
+                <circle class="mini-gauge-arc" id="buffer-arc" cx="20" cy="20" r="16" stroke-dasharray="100.53" stroke-dashoffset="100.53" />
+              </svg>
+              <span id="buffer-pct-label" class="mini-gauge-pct tabular-value">0%</span>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- 5. Activity History -->
+      <!-- 5. Activity History Timeline -->
       <section class="card card-history" aria-labelledby="heading-history">
         <div class="card-header">
-          <h2 id="heading-history" class="card-title">Activity History</h2>
-          <span id="history-count" class="badge-subtle tabular-value">0 events</span>
+          <div class="card-heading-group">
+            <span class="eyebrow">Classification Log</span>
+            <h2 id="heading-history" class="card-title">Activity History</h2>
+          </div>
+          <div class="history-header-actions">
+            <span id="history-count" class="badge-subtle tabular-value">0 events</span>
+            <button
+              type="button"
+              id="export-csv-btn"
+              class="btn-export"
+              title="Export visible history as CSV"
+              disabled
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
+
+        <div class="history-filter-bar" role="tablist" aria-label="Filter activity history">
+          <button type="button" class="filter-chip is-active" role="tab" aria-selected="true" data-history-filter="all">
+            All Events
+          </button>
+          <button type="button" class="filter-chip" role="tab" aria-selected="false" data-history-filter="falls">
+            Falls Only
+            <span id="falls-filter-count" class="chip-count tabular-value">0</span>
+          </button>
+        </div>
+
         <div class="history-list-wrap">
           <ul id="history-list" class="history-list">
             <li class="history-empty">No ESP32 predictions recorded yet.</li>
           </ul>
         </div>
       </section>
+    </main>
 
-      <!-- 6. ESP32 Connection & Trained Models -->
-      <section class="card card-system" aria-labelledby="heading-system">
-        <div class="card-header">
-          <h2 id="heading-system" class="card-title">ESP32 &amp; Saved Models</h2>
-          <span id="sys-backend-pill" class="badge-subtle">Connecting...</span>
+    <!-- Compact Clinical System Summary Footer -->
+    <footer class="system-footer" aria-label="Active models and connection summary">
+      <div class="footer-items">
+        <div class="footer-item">
+          <span class="footer-label">Activity Model</span>
+          <strong id="footer-activity-model" class="footer-value">Loading...</strong>
         </div>
+        <span class="footer-sep" aria-hidden="true"></span>
+        <div class="footer-item">
+          <span class="footer-label">Fall Detector</span>
+          <strong id="footer-fall-model" class="footer-value">Loading...</strong>
+        </div>
+        <span class="footer-sep" aria-hidden="true"></span>
+        <div class="footer-item">
+          <span class="footer-label">Stream</span>
+          <strong id="footer-backend" class="footer-value">Connecting...</strong>
+        </div>
+      </div>
+      <button type="button" id="footer-open-drawer-btn" class="footer-link-btn">
+        Configure COM Port &amp; Models &rarr;
+      </button>
+    </footer>
+  </div>
 
+  <!-- 6. Slide-Over Hardware & Models Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside
+    id="hardware-drawer"
+    class="hardware-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="heading-system"
+    aria-hidden="true"
+  >
+    <div class="drawer-header">
+      <div class="card-heading-group">
+        <span class="eyebrow">Device &amp; Inference Pipeline</span>
+        <h2 id="heading-system" class="card-title">ESP32 &amp; Saved Models</h2>
+      </div>
+      <button type="button" id="drawer-close-btn" class="btn-icon-close" aria-label="Close Hardware and Models panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-section">
+        <h3 class="drawer-section-title">ESP32 Serial Connection</h3>
+        <div class="control-block">
+          <label class="label-sm" for="port-select">Serial Port (USB 115200 baud)</label>
+          <div class="control-row">
+            <select id="port-select" class="input-select" aria-label="Serial COM port">
+              <option value="">Auto-detect ESP32 port</option>
+            </select>
+            <button type="button" id="refresh-ports-btn" class="btn btn-secondary">Refresh</button>
+          </div>
+          <div class="control-row mode-buttons">
+            <button type="button" id="btn-connect" class="btn btn-primary">Connect ESP32</button>
+            <button type="button" id="btn-disconnect" class="btn btn-secondary">Disconnect</button>
+          </div>
+          <p id="control-feedback" class="feedback-note" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="controls-divider"></div>
+
+      <div class="drawer-section">
+        <h3 class="drawer-section-title">Saved Models &amp; Transport</h3>
         <dl class="sys-info-list">
           <div class="sys-row">
             <dt>Activity Model</dt>
@@ -190,25 +515,8 @@
             <dd id="sys-backend">Connecting...</dd>
           </div>
         </dl>
-
-        <div class="controls-divider"></div>
-
-        <div class="control-block">
-          <label class="label-sm" for="port-select">ESP32 Serial Port (USB 115200 baud)</label>
-          <div class="control-row">
-            <select id="port-select" class="input-select" aria-label="Serial COM port">
-              <option value="">Auto-detect ESP32 port</option>
-            </select>
-            <button type="button" id="refresh-ports-btn" class="btn btn-secondary">Refresh</button>
-          </div>
-          <div class="control-row mode-buttons">
-            <button type="button" id="btn-connect" class="btn btn-primary">Connect ESP32</button>
-            <button type="button" id="btn-disconnect" class="btn btn-secondary">Disconnect</button>
-          </div>
-          <p id="control-feedback" class="muted-meta" aria-live="polite"></p>
-        </div>
-      </section>
-    </main>
-  </div>
+      </div>
+    </div>
+  </aside>
 </body>
 </html>

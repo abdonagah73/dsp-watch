@@ -7,19 +7,19 @@
 ## 1. ترتيب الشرح قدام المعيدة (4 خطوات من الصفر)
 
 ### 🔹 الخطوة 1: الداتا سيت والتدريب (`training/`)
-1. افتحي فولدر [training/1_activity_recognition/](file:///d:/dsp%20watch/training/1_activity_recognition/train_activity.ipynb):
+1. افتحي فولدر [training/1_activity_recognition/](../training/1_activity_recognition/train_activity.ipynb):
    - الداتا سيت كاملة جوا `dataset/UCI HAR Dataset/`.
-   - افتحي النوتبوك [train_activity.ipynb](file:///d:/dsp%20watch/training/1_activity_recognition/train_activity.ipynb) أو الكود [train_activity.py](file:///d:/dsp%20watch/training/1_activity_recognition/train_activity.py) وورّيها مقارنة الـ 5 موديلات ونتايجها جوا `results/` (أفضل موديل `SVM RBF` بدقة **92.03%**).
-2. افتحي فولدر [training/2_fall_detection/](file:///d:/dsp%20watch/training/2_fall_detection/train_fall.ipynb):
+   - افتحي النوتبوك [train_activity.ipynb](../training/1_activity_recognition/train_activity.ipynb) أو الكود [train_activity.py](../training/1_activity_recognition/train_activity.py) وورّيها مقارنة الـ 5 موديلات ونتايجها جوا `results/` (أفضل موديل `SVM RBF` بدقة **92.03%**).
+2. افتحي فولدر [training/2_fall_detection/](../training/2_fall_detection/train_fall.ipynb):
    - الداتا سيت كاملة جوا `dataset/SisFall_dataset/` (4,505 ملف).
-   - افتحي [train_fall.ipynb](file:///d:/dsp%20watch/training/2_fall_detection/train_fall.ipynb) وورّيها تحويل الوحدات وخفض التردد من `200 Hz` إلى `50 Hz` وتقسيم الأشخاص، وأفضل موديل `XGBoost` بنسبة **Fall Recall = 99.70%** (`FN=4` فقط من 1,350).
+   - افتحي [train_fall.ipynb](../training/2_fall_detection/train_fall.ipynb) وورّيها تحويل الوحدات وخفض التردد من `200 Hz` إلى `50 Hz` وتقسيم الأشخاص، وأفضل موديل `XGBoost` بنسبة **Fall Recall = 99.70%** (`FN=4` فقط من 1,350).
 
 ### 🔹 الخطوة 2: صيغة حفظ الموديل النهائي (`models/`)
-- بعد انتهاء التدريب، النظام حفظ الموديلات النهائية بصيغة `.pkl` (Joblib) في فولدر `models/` مع ملف ملخص نهائي [model_summary.json](file:///d:/dsp%20watch/models/model_summary.json):
+- بعد انتهاء التدريب، النظام حفظ الموديلات النهائية بصيغة `.pkl` (Joblib) في فولدر `models/` مع ملف ملخص نهائي [model_summary.json](../models/model_summary.json):
   - `activity_model.pkl` + `scaler.pkl` + `preprocessing.pkl`
   - `fall_model.pkl` + `fall_scaler.pkl`
 
-### 🔹 الخطوة 3: ربط الهاردوير ([esp32_sensor.ino](file:///d:/dsp%20watch/hardware/esp32_sensor.ino))
+### 🔹 الخطوة 3: ربط الهاردوير ([esp32_sensor.ino](../hardware/esp32_sensor/esp32_sensor.ino))
 - الـ ESP32 بيقرأ الـ 6 محاور من MPU6050 بمعدل `50 Hz` ويبعتهم عبر USB Serial.
 
 ### 🔹 الخطوة 4: السيرفر والموقع الحقيقي (`backend/` + `frontend/`)
