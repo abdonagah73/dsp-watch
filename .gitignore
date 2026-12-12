@@ -29,3 +29,7 @@ training/**/*.zip
 *.zip
 backend/guardian.db
 backend/guardian.db-*
+
+# Personal local study / revision material (never push to GitHub)
+revision/
+docs/plans/
